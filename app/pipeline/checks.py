@@ -215,3 +215,31 @@ def run_summarization_check(prompt: str, message: str, expected_output: str) -> 
             "message": "Summarization check skipped (LLM offline).",
             "score": 1.0,
         }
+
+# ---------------------------------------------------------------------------
+# Check 9 — LLM-as-a-Judge
+# ---------------------------------------------------------------------------
+
+async def run_judge_check(
+    prompt: str,
+    message: str,
+    rubric: str | dict | list,
+    judge_provider: str,
+    judge_model: str,
+    judge_api_key: str = "",
+    judge_base_url: str = "",
+) -> dict:
+    """
+    Run the LLM-as-a-Judge evaluation and return a pipeline-compatible result dict.
+    Rubric can be plain text, JSON string, dict, or list of criteria dicts.
+    """
+    from app.evaluations.check_judge import run_judge
+    return await run_judge(
+        prompt=prompt,
+        output=message,
+        rubric=rubric,
+        judge_provider=judge_provider,
+        judge_model=judge_model,
+        judge_api_key=judge_api_key,
+        judge_base_url=judge_base_url,
+    )
