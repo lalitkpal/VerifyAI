@@ -243,3 +243,33 @@ async def run_judge_check(
         judge_api_key=judge_api_key,
         judge_base_url=judge_base_url,
     )
+
+
+# ---------------------------------------------------------------------------
+# RAG checks (faithfulness, answer relevance, context precision)
+# ---------------------------------------------------------------------------
+
+def run_rag_check(
+    prompt: str,
+    response: str,
+    contexts: list[str],
+    checks: list[str] | None = None,
+    faithfulness_threshold: float = 0.5,
+    relevance_threshold: float = 0.6,
+    precision_threshold: float = 0.5,
+) -> dict:
+    """
+    Run the full RAG evaluation suite and return a pipeline-compatible result.
+
+    Delegates to check_rag.run_rag_evaluation().
+    """
+    from app.evaluations.check_rag import run_rag_evaluation
+    return run_rag_evaluation(
+        prompt=prompt,
+        response=response,
+        contexts=contexts,
+        faithfulness_threshold=faithfulness_threshold,
+        relevance_threshold=relevance_threshold,
+        precision_threshold=precision_threshold,
+        checks=checks,
+    )
