@@ -83,6 +83,31 @@ test_cases = sqlalchemy.Table(
     sqlalchemy.Column("created_at", sqlalchemy.String),
 )
 
+rubrics = sqlalchemy.Table(
+    "rubrics",
+    metadata,
+    sqlalchemy.Column("id", sqlalchemy.String, primary_key=True),
+    sqlalchemy.Column("name", sqlalchemy.String, nullable=False),
+    sqlalchemy.Column("description", sqlalchemy.String, nullable=True),
+    sqlalchemy.Column("rubric_text", sqlalchemy.String, nullable=False),
+    sqlalchemy.Column("criteria", sqlalchemy.String, nullable=True),  # JSON string
+    sqlalchemy.Column("created_at", sqlalchemy.String),
+    sqlalchemy.Column("updated_at", sqlalchemy.String),
+)
+
+judge_configs = sqlalchemy.Table(
+    "judge_configs",
+    metadata,
+    sqlalchemy.Column("id", sqlalchemy.String, primary_key=True),
+    sqlalchemy.Column("name", sqlalchemy.String, nullable=False),
+    sqlalchemy.Column("provider", sqlalchemy.String, nullable=False),
+    sqlalchemy.Column("model_name", sqlalchemy.String, nullable=False),
+    sqlalchemy.Column("api_key", sqlalchemy.String, nullable=True),
+    sqlalchemy.Column("base_url", sqlalchemy.String, nullable=True),
+    sqlalchemy.Column("is_default", sqlalchemy.Boolean, default=False),
+    sqlalchemy.Column("created_at", sqlalchemy.String),
+)
+
 model_endpoints = sqlalchemy.Table(
     "model_endpoints",
     metadata,
@@ -273,3 +298,140 @@ async def delete_model_endpoint(endpoint_id: str):
     await init_db()
     query = model_endpoints.delete().where(model_endpoints.c.id == endpoint_id)
     await database.execute(query)
+
+# ---------------------------------------------------------------------------
+# Rubric helpers
+# ---------------------------------------------------------------------------
+
+async def get_rubrics() -> list[dict]:
+    await init_db()
+    rows = await database.fetch_all("SELECT * FROM rubrics ORDER BY created_at DESC")
+    result = []
+    for row in rows:
+        d = dict(row)
+        if d.get("criteria"):
+            try:
+                d["criteria"] = json.loads(d["criteria"])
+            except Exception:
+                pass
+        result.append(d)
+    return result
+
+
+async def get_rubric(rubric_id: str) -> dict | None:
+    await init_db()
+    rows = await database.fetch_all(
+        f"SELECT * FROM rubrics WHERE id = :id", {"id": rubric_id}
+    )
+    if not rows:
+        return None
+    d = dict(rows[0])
+    if d.get("criteria"):
+        try:
+            d["criteria"] = json.loads(d["criteria"])
+        except Exception:
+            pass
+    return d
+
+
+async def save_rubric(
+    name: str,
+    rubric_text: str,
+    description: str = "",
+    criteria: list | None = None,
+    rubric_id: str | None = None,
+) -> str:
+    await init_db()
+    now = datetime.utcnow().isoformat()
+    criteria_json = json.dumps(criteria) if criteria else None
+    if not rubric_id:
+        rubric_id = str(uuid.uuid4())
+        await database.execute(
+            rubrics.insert().values(
+                id=rubric_id, name=name, description=description,
+                rubric_text=rubric_text, criteria=criteria_json,
+                created_at=now, updated_at=now,
+            )
+        )
+    else:
+        await database.execute(
+            rubrics.update().where(rubrics.c.id == rubric_id).values(
+                name=name, description=description,
+                rubric_text=rubric_text, criteria=criteria_json,
+                updated_at=now,
+            )
+        )
+    return rubric_id
+
+
+async def delete_rubric(rubric_id: str) -> None:
+    await init_db()
+    await database.execute(rubrics.delete().where(rubrics.c.id == rubric_id))
+
+
+# ---------------------------------------------------------------------------
+# Judge config helpers
+# ---------------------------------------------------------------------------
+
+async def get_judge_configs() -> list[dict]:
+    await init_db()
+    rows = await database.fetch_all("SELECT * FROM judge_configs ORDER BY created_at DESC")
+    result = []
+    for row in rows:
+        d = dict(row)
+        d["api_key"] = decrypt_api_key(d.get("api_key", ""))
+        d["is_default"] = bool(d["is_default"])
+        result.append(d)
+    return result
+
+
+async def get_default_judge_config() -> dict | None:
+    await init_db()
+    rows = await database.fetch_all("SELECT * FROM judge_configs WHERE is_default = 1 LIMIT 1")
+    if not rows:
+        rows = await database.fetch_all("SELECT * FROM judge_configs ORDER BY created_at ASC LIMIT 1")
+    if not rows:
+        return None
+    d = dict(rows[0])
+    d["api_key"] = decrypt_api_key(d.get("api_key", ""))
+    d["is_default"] = bool(d["is_default"])
+    return d
+
+
+async def save_judge_config(
+    name: str,
+    provider: str,
+    model_name: str,
+    api_key: str = "",
+    base_url: str = "",
+    is_default: bool = False,
+    config_id: str | None = None,
+) -> str:
+    await init_db()
+    now = datetime.utcnow().isoformat()
+    if is_default:
+        # Clear existing default
+        await database.execute("UPDATE judge_configs SET is_default = 0")
+    if not config_id:
+        config_id = str(uuid.uuid4())
+        await database.execute(
+            judge_configs.insert().values(
+                id=config_id, name=name, provider=provider,
+                model_name=model_name, api_key=encrypt_api_key(api_key),
+                base_url=base_url, is_default=is_default, created_at=now,
+            )
+        )
+    else:
+        await database.execute(
+            judge_configs.update().where(judge_configs.c.id == config_id).values(
+                name=name, provider=provider, model_name=model_name,
+                api_key=encrypt_api_key(api_key), base_url=base_url,
+                is_default=is_default,
+            )
+        )
+    return config_id
+
+
+async def delete_judge_config(config_id: str) -> None:
+    await init_db()
+    await database.execute(judge_configs.delete().where(judge_configs.c.id == config_id))

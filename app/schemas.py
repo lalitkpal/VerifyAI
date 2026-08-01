@@ -44,3 +44,44 @@ class ItemRequest(BaseModel):
     box1: str
     box2: str
     box3: str
+
+
+# ---------------------------------------------------------------------------
+# Judge / Rubric schemas
+# ---------------------------------------------------------------------------
+
+class RubricCriterion(BaseModel):
+    name: str
+    description: str
+    weight: float = 1.0
+    scale: int = 10
+
+
+class RubricRequest(BaseModel):
+    name: str
+    description: Optional[str] = ""
+    rubric_text: str                          # plain text or JSON stringified criteria
+    criteria: Optional[List[RubricCriterion]] = None  # structured criteria (optional)
+    id: Optional[str] = None                  # set for updates
+
+
+class JudgeConfigRequest(BaseModel):
+    name: str
+    provider: str                             # openai | anthropic | gemini | ollama | openai-compatible
+    model_name: str
+    api_key: Optional[str] = ""
+    base_url: Optional[str] = ""
+    is_default: Optional[bool] = False
+    id: Optional[str] = None
+
+
+class JudgeRunRequest(BaseModel):
+    prompt: str
+    output: str
+    rubric_id: Optional[str] = None           # use a saved rubric
+    rubric_inline: Optional[str] = None       # or supply rubric text inline
+    judge_config_id: Optional[str] = None     # use a saved judge config
+    judge_provider: Optional[str] = None      # or supply judge config inline
+    judge_model: Optional[str] = None
+    judge_api_key: Optional[str] = ""
+    judge_base_url: Optional[str] = ""
