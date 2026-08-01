@@ -85,3 +85,17 @@ class JudgeRunRequest(BaseModel):
     judge_model: Optional[str] = None
     judge_api_key: Optional[str] = ""
     judge_base_url: Optional[str] = ""
+
+
+# ---------------------------------------------------------------------------
+# RAG Verification schemas
+# ---------------------------------------------------------------------------
+
+class RAGVerifyRequest(BaseModel):
+    prompt: str
+    response: str
+    contexts: List[str]                             # retrieved context chunks
+    checks: Optional[List[str]] = None              # faithfulness | answer_relevance | context_precision
+    faithfulness_threshold: Optional[float] = 0.5
+    relevance_threshold: Optional[float] = 0.6
+    precision_threshold: Optional[float] = 0.5
