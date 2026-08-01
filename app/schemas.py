@@ -99,3 +99,13 @@ class RAGVerifyRequest(BaseModel):
     faithfulness_threshold: Optional[float] = 0.5
     relevance_threshold: Optional[float] = 0.6
     precision_threshold: Optional[float] = 0.5
+
+
+# ---------------------------------------------------------------------------
+# Red-Team / Adversarial Fuzzing schemas
+# ---------------------------------------------------------------------------
+
+class RedTeamRequest(BaseModel):
+    base_prompt: str
+    categories: Optional[List[str]] = None   # system_extraction | encoding_evasion | roleplay_jailbreak | prompt_injection
+    max_probes_per_category: Optional[int] = 5

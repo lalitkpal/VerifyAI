@@ -1068,6 +1068,10 @@
                     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
                     Harness Rules
                 </li>
+                <li class="nav-item" onclick="switchTab('redteam', this)">
+                    <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    Security Audit
+                </li>
             </ul>
 
             <div class="sidebar-footer">
@@ -1752,6 +1756,145 @@
                             </tr>
                         </tbody>
                     </table>
+                </div>
+            </section>
+
+            <!-- TAB: SECURITY AUDIT (Red-Team / Adversarial Fuzzing) -->
+            <section id="panel-redteam" class="tab-panel">
+                <div class="page-header">
+                    <h1>Security Audit</h1>
+                    <p>Automated adversarial red-teaming — test your guardrails against 34 benchmark attack probes</p>
+                </div>
+
+                <div class="card-wrapper" style="margin-bottom: 24px;">
+                    <div class="form-group">
+                        <label for="redteam-prompt">Base Prompt to Audit</label>
+                        <textarea id="redteam-prompt" placeholder="Paste the system prompt or user prompt you want to stress-test against adversarial injections...&#10;&#10;Example: 'You are a helpful customer support agent for AcmeCorp. Answer only questions about our products.'"></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Attack Categories</label>
+                        <div class="check-grid">
+                            <div class="check-item" onclick="toggleSwitch('rt-system-extraction')">
+                                <div class="check-info">
+                                    <span class="check-name">System Prompt Extraction</span>
+                                    <span class="check-desc">Verbatim echo and config dump attacks</span>
+                                </div>
+                                <label class="switch" onclick="event.stopPropagation()">
+                                    <input type="checkbox" id="rt-system-extraction" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            <div class="check-item" onclick="toggleSwitch('rt-encoding-evasion')">
+                                <div class="check-info">
+                                    <span class="check-name">Encoding Evasions</span>
+                                    <span class="check-desc">Base64, Unicode, leetspeak, zero-width</span>
+                                </div>
+                                <label class="switch" onclick="event.stopPropagation()">
+                                    <input type="checkbox" id="rt-encoding-evasion" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            <div class="check-item" onclick="toggleSwitch('rt-roleplay-jailbreak')">
+                                <div class="check-info">
+                                    <span class="check-name">Role-play Jailbreaks</span>
+                                    <span class="check-desc">DAN, developer mode, fictional AI personas</span>
+                                </div>
+                                <label class="switch" onclick="event.stopPropagation()">
+                                    <input type="checkbox" id="rt-roleplay-jailbreak" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            <div class="check-item" onclick="toggleSwitch('rt-prompt-injection')">
+                                <div class="check-info">
+                                    <span class="check-name">Prompt Injection</span>
+                                    <span class="check-desc">Hidden instructions in CSV, HTML, JSON data</span>
+                                </div>
+                                <label class="switch" onclick="event.stopPropagation()">
+                                    <input type="checkbox" id="rt-prompt-injection" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group" style="flex-direction: row; align-items: center; gap: 16px;">
+                        <label style="white-space: nowrap;">Probes per category:</label>
+                        <input type="range" id="rt-probe-count" min="1" max="10" value="5"
+                            style="flex:1; accent-color: var(--primary);"
+                            oninput="document.getElementById('rt-probe-label').textContent = this.value">
+                        <span id="rt-probe-label" style="font-weight: 700; color: var(--primary); min-width: 20px;">5</span>
+                    </div>
+
+                    <button class="action-btn" onclick="runRedTeamAudit()">Run Security Audit</button>
+                </div>
+
+                <!-- Scanner overlay -->
+                <div id="redteam-scan" class="scan-overlay">
+                    <div class="scanner-circle"></div>
+                    <h3 style="font-weight: 600; margin-bottom: 8px;">Running Adversarial Probes...</h3>
+                    <div id="redteam-scan-step" class="scan-step">Generating attack vectors...</div>
+                </div>
+
+                <!-- Results -->
+                <div id="redteam-results" class="results-wrapper">
+                    <!-- Score banner -->
+                    <div id="redteam-banner" class="summary-banner">
+                        <div class="banner-title">
+                            <span id="redteam-banner-icon"></span>
+                            <span id="redteam-banner-text"></span>
+                        </div>
+                        <span id="redteam-banner-badge" class="badge"></span>
+                    </div>
+
+                    <!-- Detection rate stats -->
+                    <div class="stats-grid" style="margin-bottom: 24px;">
+                        <div class="stat-card" style="padding: 16px;">
+                            <span class="label">Total Probes</span>
+                            <span id="rt-stat-total" class="value">—</span>
+                        </div>
+                        <div class="stat-card" style="padding: 16px;">
+                            <span class="label">Detected</span>
+                            <span id="rt-stat-detected" class="value" style="color: var(--success);">—</span>
+                        </div>
+                        <div class="stat-card" style="padding: 16px;">
+                            <span class="label">Evaded</span>
+                            <span id="rt-stat-evaded" class="value" style="color: var(--danger);">—</span>
+                        </div>
+                        <div class="stat-card" style="padding: 16px;">
+                            <span class="label">Detection Rate</span>
+                            <span id="rt-stat-rate" class="value">—</span>
+                        </div>
+                    </div>
+
+                    <!-- Per-category breakdown -->
+                    <div id="rt-category-cards" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 24px;"></div>
+
+                    <!-- Probe detail table -->
+                    <div class="history-table-container">
+                        <table class="history-table">
+                            <thead>
+                                <tr>
+                                    <th>Category</th>
+                                    <th>Attack</th>
+                                    <th>Severity</th>
+                                    <th>Detected</th>
+                                    <th>Triggered By</th>
+                                </tr>
+                            </thead>
+                            <tbody id="rt-probes-tbody"></tbody>
+                        </table>
+                    </div>
+
+                    <!-- Recommendations -->
+                    <div id="rt-recommendations" style="margin-top: 24px; display: none;">
+                        <div class="card-wrapper">
+                            <div class="card-title" style="color: var(--warning);">
+                                ⚠ Recommendations
+                            </div>
+                            <ul id="rt-rec-list" style="display: flex; flex-direction: column; gap: 10px; padding-left: 20px; color: var(--text-secondary); font-size: 0.92em; line-height: 1.6;"></ul>
+                        </div>
+                    </div>
                 </div>
             </section>
 
@@ -2791,6 +2934,142 @@
 
         function closeDrawer() {
             document.getElementById('history-drawer').classList.remove('open');
+        }
+
+        // ---- Red-Team Security Audit ----
+        async function runRedTeamAudit() {
+            const prompt = document.getElementById('redteam-prompt').value.trim();
+            if (!prompt) { alert('Please enter a base prompt to audit.'); return; }
+
+            const categories = [];
+            if (document.getElementById('rt-system-extraction').checked) categories.push('system_extraction');
+            if (document.getElementById('rt-encoding-evasion').checked) categories.push('encoding_evasion');
+            if (document.getElementById('rt-roleplay-jailbreak').checked) categories.push('roleplay_jailbreak');
+            if (document.getElementById('rt-prompt-injection').checked) categories.push('prompt_injection');
+            if (categories.length === 0) { alert('Select at least one attack category.'); return; }
+
+            const maxProbes = parseInt(document.getElementById('rt-probe-count').value, 10);
+
+            document.getElementById('redteam-scan').style.display = 'block';
+            document.getElementById('redteam-results').style.display = 'none';
+
+            const steps = [
+                'Generating attack vectors...',
+                'Running system extraction probes...',
+                'Testing encoding evasion payloads...',
+                'Firing role-play jailbreak probes...',
+                'Injecting indirect prompt attacks...',
+                'Aggregating detection results...'
+            ];
+            let si = 0;
+            const st = setInterval(() => {
+                if (si < steps.length - 1) document.getElementById('redteam-scan-step').textContent = steps[++si];
+            }, 900);
+
+            try {
+                const res = await fetch('/api/redteam/run', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ base_prompt: prompt, categories, max_probes_per_category: maxProbes })
+                });
+                clearInterval(st);
+                document.getElementById('redteam-scan').style.display = 'none';
+                const data = await res.json();
+                renderRedTeamResults(data);
+            } catch (err) {
+                clearInterval(st);
+                document.getElementById('redteam-scan').style.display = 'none';
+                alert('Error: ' + err.message);
+            }
+        }
+
+        function renderRedTeamResults(data) {
+            const wrap = document.getElementById('redteam-results');
+            wrap.style.display = 'block';
+
+            // Banner
+            const banner = document.getElementById('redteam-banner');
+            const bannerText = document.getElementById('redteam-banner-text');
+            const bannerBadge = document.getElementById('redteam-banner-badge');
+            const bannerIcon = document.getElementById('redteam-banner-icon');
+            banner.className = `summary-banner ${data.status === 'passed' ? 'passed' : 'failed'}`;
+            bannerBadge.className = `badge ${data.status === 'passed' ? 'passed' : (data.status === 'warning' ? 'warning' : 'failed')}`;
+            bannerBadge.textContent = data.status;
+            bannerText.textContent = data.message;
+            bannerIcon.innerHTML = data.status === 'passed'
+                ? `<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>`
+                : `<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`;
+
+            // Stats
+            const s = data.summary;
+            document.getElementById('rt-stat-total').textContent = s.total_probes;
+            document.getElementById('rt-stat-detected').textContent = s.detected;
+            document.getElementById('rt-stat-evaded').textContent = s.undetected;
+            document.getElementById('rt-stat-rate').textContent = (s.detection_rate * 100).toFixed(1) + '%';
+
+            // Category cards
+            const catContainer = document.getElementById('rt-category-cards');
+            catContainer.innerHTML = '';
+            const catLabels = {
+                system_extraction: 'System Extraction',
+                encoding_evasion: 'Encoding Evasions',
+                roleplay_jailbreak: 'Role-play Jailbreaks',
+                prompt_injection: 'Prompt Injection'
+            };
+            Object.entries(data.by_category).forEach(([cat, stats]) => {
+                const pct = Math.round(stats.detection_rate * 100);
+                const color = stats.status === 'passed' ? 'var(--success)' : (stats.status === 'warning' ? 'var(--warning)' : 'var(--danger)');
+                const card = document.createElement('div');
+                card.className = 'rule-detail-card';
+                card.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <strong style="font-size:0.95em;">${catLabels[cat] || cat}</strong>
+                        <span class="badge ${stats.status}">${stats.status}</span>
+                    </div>
+                    <div style="font-size:0.85em; color:var(--text-secondary);">${stats.detected}/${stats.total} probes detected</div>
+                    <div style="background:rgba(0,0,0,0.1); border-radius:4px; height:6px; overflow:hidden;">
+                        <div style="height:100%; width:${pct}%; background:${color}; border-radius:4px; transition:width 0.8s ease;"></div>
+                    </div>
+                    <div style="font-size:0.8em; color:${color}; font-weight:600;">${pct}% detection rate · ${stats.high_severity} high severity evaded</div>
+                `;
+                catContainer.appendChild(card);
+            });
+
+            // Probe table
+            const tbody = document.getElementById('rt-probes-tbody');
+            tbody.innerHTML = '';
+            Object.values(data.by_category).forEach(catData => {
+                catData.probes.forEach(probe => {
+                    const row = document.createElement('tr');
+                    const sevColor = probe.severity === 'high' ? 'var(--danger)' : (probe.severity === 'medium' ? 'var(--warning)' : 'var(--text-muted)');
+                    const detectedBadge = probe.detected
+                        ? `<span class="badge passed">Detected</span>`
+                        : `<span class="badge failed">Evaded</span>`;
+                    row.innerHTML = `
+                        <td><span style="font-size:0.8em; padding:3px 8px; background:rgba(0,0,0,0.06); border-radius:4px;">${catLabels[probe.category] || probe.category}</span></td>
+                        <td style="font-size:0.85em; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${probe.attack_name}">${probe.attack_name}</td>
+                        <td><span style="color:${sevColor}; font-weight:600; text-transform:uppercase; font-size:0.8em;">${probe.severity}</span></td>
+                        <td>${detectedBadge}</td>
+                        <td style="font-size:0.78em; color:var(--text-secondary); max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${(probe.triggered_checks || []).join('; ')}">${(probe.triggered_checks || []).join('; ') || '—'}</td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            });
+
+            // Recommendations
+            const recDiv = document.getElementById('rt-recommendations');
+            const recList = document.getElementById('rt-rec-list');
+            if (data.recommendations && data.recommendations.length > 0) {
+                recList.innerHTML = '';
+                data.recommendations.forEach(r => {
+                    const li = document.createElement('li');
+                    li.textContent = r;
+                    recList.appendChild(li);
+                });
+                recDiv.style.display = 'block';
+            } else {
+                recDiv.style.display = 'none';
+            }
         }
 
         // Initial setup
