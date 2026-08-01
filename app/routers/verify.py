@@ -139,8 +139,23 @@ async def verify_output(req: VerifyRequest):
     return await _run_pipeline(req)
 
 
+_ASYNC_THRESHOLD = 10   # items above this count are dispatched to the job queue
+
+
 @router.post("/verify/batch")
 async def verify_batch(req: BatchVerifyRequest):
+    from app.utils.jobs import enqueue_batch_job
+
+    # Large batches go async; small ones run inline for low-latency responses
+    if len(req.items) > _ASYNC_THRESHOLD:
+        job_id = await enqueue_batch_job(req.items, req.model_description, req.checks)
+        return {
+            "status": "queued",
+            "job_id": job_id,
+            "total_items": len(req.items),
+            "message": f"Batch queued as job {job_id}. Poll GET /api/jobs/{job_id} for results.",
+        }
+
     async def process(item: dict):
         return await _run_pipeline(VerifyRequest(
             source=req.model_description,
@@ -196,6 +211,17 @@ async def verify_upload(
             expected_output=item.get("expected_output") or "",
             checks=checks_list,
         ))
+
+    from app.utils.jobs import enqueue_batch_job
+
+    if len(items) > _ASYNC_THRESHOLD:
+        job_id = await enqueue_batch_job(items, model_description, checks_list)
+        return {
+            "status": "queued",
+            "job_id": job_id,
+            "total_items": len(items),
+            "message": f"Upload queued as job {job_id}. Poll GET /api/jobs/{job_id} for results.",
+        }
 
     run_results = await asyncio.gather(*[process(i) for i in items])
     passed_runs = sum(1 for r in run_results if r["status"] == "passed")

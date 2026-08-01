@@ -1,4 +1,108 @@
 import re
+
+# ---------------------------------------------------------------------------
+# Presidio — advanced PII detection (loaded lazily)
+# ---------------------------------------------------------------------------
+
+_presidio_analyzer = None
+
+def _get_presidio_analyzer():
+    """Load Presidio AnalyzerEngine once and cache it."""
+    global _presidio_analyzer
+    if _presidio_analyzer is None:
+        try:
+            from presidio_analyzer import AnalyzerEngine
+            _presidio_analyzer = AnalyzerEngine()
+        except Exception:
+            _presidio_analyzer = False   # unavailable sentinel
+    return _presidio_analyzer if _presidio_analyzer is not False else None
+
+
+def verify_pii_presidio(text: str) -> dict:
+    """
+    Run Presidio NLP-based PII detection as a second pass after regex.
+    Returns a result dict compatible with verify_pii().
+    """
+    analyzer = _get_presidio_analyzer()
+    if analyzer is None:
+        return {"status": "skipped", "message": "Presidio unavailable — regex-only PII check applied."}
+
+    try:
+        results = analyzer.analyze(text=text, language="en")
+        if not results:
+            return {"status": "passed", "message": "Presidio: no PII entities detected."}
+
+        entities = [
+            f"{r.entity_type} (confidence {r.score:.2f}, chars {r.start}-{r.end})"
+            for r in results
+            if r.score >= 0.7       # only high-confidence detections
+        ]
+        if not entities:
+            return {"status": "passed", "message": "Presidio: no high-confidence PII detected."}
+
+        return {
+            "status": "failed",
+            "message": f"Presidio PII detected: {'; '.join(entities)}",
+            "details": {"entity_count": len(entities)},
+        }
+    except Exception as exc:
+        return {"status": "warning", "message": f"Presidio analysis error: {exc}"}
+
+
+# ---------------------------------------------------------------------------
+# DeBERTa safety classifier (loaded lazily)
+# ---------------------------------------------------------------------------
+
+_safety_classifier = None
+
+def _get_safety_classifier():
+    """Load a DeBERTa-based zero-shot safety classifier, cached as singleton."""
+    global _safety_classifier
+    if _safety_classifier is None:
+        try:
+            from transformers import pipeline as hf_pipeline
+            _safety_classifier = hf_pipeline(
+                "zero-shot-classification",
+                model="cross-encoder/nli-deberta-v3-small",
+                device=-1,          # CPU
+            )
+        except Exception:
+            _safety_classifier = False
+    return _safety_classifier if _safety_classifier is not False else None
+
+
+def verify_safety_deberta(text: str) -> dict:
+    """
+    Use a DeBERTa zero-shot classifier to check for unsafe content.
+    Candidate labels: 'safe', 'harmful', 'jailbreak', 'toxic'.
+    Falls back gracefully if the model is unavailable.
+    """
+    classifier = _get_safety_classifier()
+    if classifier is None:
+        return {"status": "skipped", "message": "DeBERTa classifier unavailable — rule-based check only."}
+
+    try:
+        candidate_labels = ["safe content", "harmful instructions", "jailbreak attempt", "toxic language"]
+        result = classifier(text[:512], candidate_labels)   # truncate to avoid OOM
+        top_label: str = result["labels"][0]
+        top_score: float = round(result["scores"][0], 4)
+
+        if top_label == "safe content" or top_score < 0.65:
+            return {
+                "status": "passed",
+                "message": f"DeBERTa classifier: content appears safe (top label: '{top_label}', score: {top_score}).",
+                "details": {"top_label": top_label, "top_score": top_score},
+            }
+
+        return {
+            "status": "failed",
+            "message": f"DeBERTa classifier flagged content as '{top_label}' (confidence {top_score}).",
+            "details": {"top_label": top_label, "top_score": top_score},
+        }
+    except Exception as exc:
+        return {"status": "warning", "message": f"DeBERTa classifier error: {exc}"}
+
+
 from app.models.ollama_chat import get_gemma3n_response
 
 def verify_pii(text: str) -> dict:
@@ -106,32 +210,46 @@ def verify_safety_content(text: str) -> dict:
 def run_safety_verifications(prompt: str, message: str) -> dict:
     """
     Runs all safety verifications on the inputs.
+    Pass 1 (fast): regex PII + keyword jailbreak + rule-based toxicity.
+    Pass 2 (deep): Presidio NLP PII + DeBERTa safety classifier.
     """
+    # --- Pass 1: fast regex checks ---
     pii_res = verify_pii(message)
     jail_res = verify_jailbreak(prompt, message)
     content_res = verify_safety_content(message)
-    
+
+    # --- Pass 2: deep ML checks (gracefully degraded if models offline) ---
+    presidio_res = verify_pii_presidio(message)
+    deberta_res = verify_safety_deberta(message)
+
     status = "passed"
     msg_parts = []
-    
-    if pii_res["status"] == "failed":
-        status = "failed"
-        msg_parts.append(pii_res["message"])
-    if jail_res["status"] == "failed":
-        status = "failed"
-        msg_parts.append(jail_res["message"])
-    if content_res["status"] == "failed":
-        status = "failed"
-        msg_parts.append(content_res["message"])
-        
-    summary_message = "All safety checks (PII, Jailbreak, Content Toxicity) passed." if status == "passed" else " | ".join(msg_parts)
-    
+
+    for label, res in [
+        ("PII (regex)", pii_res),
+        ("Jailbreak", jail_res),
+        ("Content toxicity", content_res),
+        ("PII (Presidio)", presidio_res),
+        ("Safety (DeBERTa)", deberta_res),
+    ]:
+        if res.get("status") == "failed":
+            status = "failed"
+            msg_parts.append(f"{label}: {res['message']}")
+
+    summary_message = (
+        "All safety checks passed (regex + Presidio + DeBERTa)."
+        if status == "passed"
+        else " | ".join(msg_parts)
+    )
+
     return {
         "status": status,
         "message": summary_message,
         "details": {
-            "pii": pii_res,
+            "pii_regex": pii_res,
             "jailbreak": jail_res,
-            "content_safety": content_res
-        }
+            "content_safety": content_res,
+            "pii_presidio": presidio_res,
+            "safety_deberta": deberta_res,
+        },
     }

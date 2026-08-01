@@ -12,7 +12,7 @@ from app.evaluations.check_consistency import test_consistency_using_gemma3n_002
 from app.evaluations.check_summarization import test_summarization_using_gemma3n_002
 from app.evaluations.check_fluency import test_fluency_using_gemma3n_002
 
-from app.routers import evaluation, history, models, test_cases, verify
+from app.routers import evaluation, history, jobs, models, test_cases, verify
 
 app = FastAPI(title="VerifyAI Test Harness")
 
@@ -42,6 +42,7 @@ app.include_router(history.router, prefix="/api")
 app.include_router(models.router, prefix="/api")
 app.include_router(test_cases.router, prefix="/api")
 app.include_router(evaluation.router, prefix="/api")
+app.include_router(jobs.router, prefix="/api")
 
 
 # ---------------------------------------------------------------------------
