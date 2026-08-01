@@ -128,6 +128,95 @@ def verify_code_completeness(code: str) -> dict:
         return {"status": "failed", "message": " | ".join(found)}
     return {"status": "passed", "message": "Code appears to be complete with no lazy placeholders."}
 
+# ---------------------------------------------------------------------------
+# Sandboxed Execution
+# ---------------------------------------------------------------------------
+
+def _make_restricted_globals() -> dict:
+    """Build a minimal safe globals dict for RestrictedPython execution."""
+    from RestrictedPython import safe_globals, safe_builtins
+    from RestrictedPython.Guards import (
+        safe_globals as rp_safe_globals,
+        guarded_iter_unpack_sequence,
+    )
+    glb = safe_globals.copy()
+    glb["__builtins__"] = safe_builtins
+    glb["_getiter_"] = iter
+    glb["_getattr_"] = getattr
+    glb["_write_"] = lambda x: x          # allow writes to local names
+    glb["_inplacevar_"] = lambda op, x, y: eval(f"x {op} y", {"x": x, "y": y})
+    return glb
+
+
+def execute_python_sandbox(code: str, timeout: float = 3.0) -> dict:
+    """
+    Execute Python code inside a RestrictedPython sandbox with a timeout.
+
+    Returns a result dict with keys: status, message, details.
+    - status "passed"  : code ran to completion without error
+    - status "warning" : code timed out (possible infinite loop)
+    - status "failed"  : code raised a runtime exception
+    """
+    import threading
+
+    try:
+        from RestrictedPython import compile_restricted
+    except ImportError:
+        return {
+            "status": "warning",
+            "message": "Sandbox unavailable (RestrictedPython not installed). Static checks only.",
+        }
+
+    # Compile under restricted policy
+    try:
+        byte_code = compile_restricted(code, filename="<sandbox>", mode="exec")
+    except SyntaxError as exc:
+        return {
+            "status": "failed",
+            "message": f"Sandbox compile error: {exc}",
+        }
+
+    glb = _make_restricted_globals()
+    loc: dict = {}
+    exc_holder: list = []
+
+    def _run():
+        try:
+            exec(byte_code, glb, loc)  # noqa: S102 — intentional sandboxed exec
+        except Exception as e:
+            exc_holder.append(e)
+
+    thread = threading.Thread(target=_run, daemon=True)
+    thread.start()
+    thread.join(timeout=timeout)
+
+    if thread.is_alive():
+        return {
+            "status": "warning",
+            "message": f"Code execution timed out after {timeout}s (possible infinite loop or heavy computation).",
+            "details": {"timeout_seconds": timeout},
+        }
+
+    if exc_holder:
+        exc = exc_holder[0]
+        # NotAllowed means the code tried to do something the sandbox blocks
+        blocked = type(exc).__name__ in ("NotAllowed", "AttributeError", "ImportError")
+        return {
+            "status": "failed",
+            "message": f"Runtime error in sandbox: {type(exc).__name__}: {exc}",
+            "details": {
+                "exception_type": type(exc).__name__,
+                "blocked_operation": blocked,
+            },
+        }
+
+    return {
+        "status": "passed",
+        "message": "Code executed successfully in sandbox without runtime errors.",
+        "details": {"locals_defined": list(loc.keys())},
+    }
+
+
 def run_code_verifications(text: str) -> dict:
     """
     Runs all code checks on all code blocks found in text.
@@ -147,24 +236,33 @@ def run_code_verifications(text: str) -> dict:
     syntax_results = []
     security_results = []
     completeness_results = []
-    
+    sandbox_results = []
+
     for idx, block in enumerate(blocks):
         lang = block["language"]
         code = block["code"]
-        block_name = f"block_{idx+1}_{lang}"
-        
+
         syntax = verify_code_syntax(code, lang)
         security = verify_code_security(code)
         completeness = verify_code_completeness(code)
-        
+
         syntax_results.append(syntax)
         security_results.append(security)
         completeness_results.append(completeness)
+
+        # Sandbox: only Python blocks that pass static checks
+        if lang in ("python", "py") and syntax["status"] == "passed" and security["status"] == "passed":
+            sandbox_results.append(execute_python_sandbox(code))
+        else:
+            sandbox_results.append(None)
         
     # Summarize results
     failed_syntax = [r for r in syntax_results if r["status"] == "failed"]
     failed_sec = [r for r in security_results if r["status"] == "failed"]
     failed_comp = [r for r in completeness_results if r["status"] == "failed"]
+    sandbox_checked = [r for r in sandbox_results if r is not None]
+    failed_sandbox = [r for r in sandbox_checked if r["status"] == "failed"]
+    warning_sandbox = [r for r in sandbox_checked if r["status"] == "warning"]
     
     status = "passed"
     msg_parts = []
@@ -180,6 +278,13 @@ def run_code_verifications(text: str) -> dict:
         # shouldn't be lazy, but give it a clear description.
         status = "failed"
         msg_parts.append(f"Incomplete code: " + "; ".join(r["message"] for r in failed_comp))
+    if failed_sandbox:
+        status = "failed"
+        msg_parts.append("Sandbox errors: " + "; ".join(r["message"] for r in failed_sandbox))
+    elif warning_sandbox:
+        if status == "passed":
+            status = "warning"
+        msg_parts.append("Sandbox warnings: " + "; ".join(r["message"] for r in warning_sandbox))
         
     summary_message = "All code blocks passed syntax, security, and completeness validations." if status == "passed" else " | ".join(msg_parts)
     
@@ -189,6 +294,7 @@ def run_code_verifications(text: str) -> dict:
         "details": {
             "syntax": {"status": "failed" if failed_syntax else "passed", "results": syntax_results},
             "security": {"status": "failed" if failed_sec else "passed", "results": security_results},
-            "completeness": {"status": "failed" if failed_comp else "passed", "results": completeness_results}
+            "completeness": {"status": "failed" if failed_comp else "passed", "results": completeness_results},
+            "sandbox": {"status": "failed" if failed_sandbox else ("warning" if warning_sandbox else "passed"), "results": sandbox_checked},
         }
     }
