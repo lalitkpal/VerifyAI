@@ -52,18 +52,42 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          uvicorn app.main:app --host 0.0.0.0 --port 8000 &
+          # Start the server in the background and capture its PID
+          nohup uvicorn app.main:app --host 0.0.0.0 --port 8000 > /tmp/verifyai-server.log 2>&1 &
+          SERVER_PID=$!
+          echo "Server PID: $SERVER_PID"
+
+          # Wait up to 90 seconds for the server to respond
           echo "Waiting for server to be ready..."
-          for i in $(seq 1 30); do
-            curl -sf http://localhost:8000/ > /dev/null 2>&1 && echo "Server ready" && break
+          for i in $(seq 1 45); do
+            if curl -sf http://localhost:8000/ > /dev/null 2>&1; then
+              echo "✓ Server ready after ~$((i*2))s"
+              break
+            fi
+            if ! kill -0 $SERVER_PID 2>/dev/null; then
+              echo "✗ Server process died. Logs:"
+              cat /tmp/verifyai-server.log
+              exit 1
+            fi
             sleep 2
           done
+
+          # Final check — if still not responding, dump logs and fail
+          if ! curl -sf http://localhost:8000/ > /dev/null 2>&1; then
+            echo "✗ Server failed to start within 90s. Logs:"
+            tail -50 /tmp/verifyai-server.log
+            exit 1
+          fi
 
       # ── Run prompt regression suite ──────────────────────────────────────────
       - name: Run prompt regression tests
         env:
           VERIFYAI_SECRET_KEY: ${{ secrets.VERIFYAI_SECRET_KEY }}
         run: |
+          # Warm up the server with a lightweight health ping first
+          curl -sf http://localhost:8000/api/stats > /dev/null 2>&1 || true
+          sleep 3
+
           verifyai run \
             --config example_test_suite.yaml \
             --fail-under 85 \
