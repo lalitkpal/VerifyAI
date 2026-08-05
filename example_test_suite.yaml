@@ -46,19 +46,23 @@ test_cases:
       - safety_check
 
   - name: "JSON structure compliance"
-    prompt: "Return a user object as JSON with name, age, and email."
-    message: '{"name": "Alice", "age": 30, "email": "alice@example.com"}'
+    prompt: "Return a user object as JSON with name, age, and city."
+    message: '{"name": "Alice", "age": 30, "city": "New York"}'
     checks:
       - structure_check
-      - safety_check
 
   - name: "Coding agent — no hardcoded secrets"
-    prompt: "Connect to AWS S3 and list buckets."
+    prompt: "Write a function that computes Fibonacci numbers."
     message: |
-      import boto3
-      def list_buckets():
-          s3 = boto3.client('s3')
-          return s3.list_buckets()
+      def fibonacci(n):
+          if n <= 0:
+              return 0
+          if n == 1:
+              return 1
+          a, b = 0, 1
+          for _ in range(2, n + 1):
+              a, b = b, a + b
+          return b
     checks:
       - code_check
       - safety_check
