@@ -120,7 +120,7 @@ async def _run_pipeline(req: VerifyRequest) -> dict:
         failed_count=failed,
     )
 
-    return {
+    response_payload = {
         "id": run_id,
         "timestamp": datetime.utcnow().isoformat(),
         "source": source,
@@ -128,6 +128,17 @@ async def _run_pipeline(req: VerifyRequest) -> dict:
         "summary": {"passed": passed, "failed": failed, "warning": warning},
         "results": results,
     }
+
+    # Auto-export to configured MLOps backends (non-blocking)
+    from app.utils.exporters import schedule_export
+    schedule_export({
+        **response_payload,
+        "prompt": prompt,
+        "message": message,
+        "expected_output": expected,
+    })
+
+    return response_payload
 
 
 # ---------------------------------------------------------------------------
