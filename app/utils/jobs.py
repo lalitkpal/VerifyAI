@@ -56,7 +56,7 @@ async def _execute_batch_job(job_id: str, items: list[dict], model_description: 
                 prompt=item.get("prompt", ""),
                 message=item.get("message", ""),
                 expected_output=item.get("expected_output") or "",
-                checks=checks,
+                checks=item.get("checks") or checks,
             ))
 
         run_results = await asyncio.gather(*[process(i) for i in items])
