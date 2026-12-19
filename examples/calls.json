@@ -1,0 +1,4 @@
+[
+  {"call_id":"1","tool":"lookup","arguments":{},"status":"success"},
+  {"call_id":"2","tool":"update","arguments":{"draft":true},"status":"success"}
+]
