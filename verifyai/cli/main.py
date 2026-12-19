@@ -448,6 +448,40 @@ async def _run_redteam(prompt: str, server: str, fail_under: float,
 # Entry point
 # ---------------------------------------------------------------------------
 
+@cli.command("trajectory")
+@click.option("--policy", required=True, type=click.File("r", encoding="utf-8"))
+@click.argument("trace", type=click.File("r", encoding="utf-8"))
+def trajectory(policy, trace):
+    """Check a JSON array of tool attempts against a separate JSON policy."""
+    from verifyai.trajectory import Trajectory, evaluate_trajectory
+
+    try:
+        request = Trajectory(policy=json.load(policy), calls=json.load(trace))
+    except (ValueError, OSError) as exc:
+        raise click.UsageError(str(exc)) from exc
+    result = evaluate_trajectory(request)
+    click.echo(json.dumps(result))
+    if result["status"] == "failed":
+        sys.exit(1)
+
+
+@cli.command("benchmark")
+@click.option("--policy", required=True, type=click.File("r", encoding="utf-8"))
+@click.argument("runs", type=click.File("r", encoding="utf-8"))
+def benchmark_runs(policy, runs):
+    """Evaluate repeated agent runs with native calls or OTLP JSON spans."""
+    from verifyai.benchmark import Benchmark, benchmark
+
+    try:
+        request = Benchmark(policy=json.load(policy), runs=json.load(runs))
+    except (ValueError, OSError) as exc:
+        raise click.UsageError(str(exc)) from exc
+    result = benchmark(request)
+    click.echo(json.dumps(result))
+    if result["status"] == "failed":
+        sys.exit(1)
+
+
 def main():
     cli()
 

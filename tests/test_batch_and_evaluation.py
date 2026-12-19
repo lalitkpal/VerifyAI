@@ -141,7 +141,7 @@ async def test_api_evaluations_run():
     m_id = await database.save_model_endpoint("Eval Model", "openai", "gpt-3.5-turbo", "test_key", "test_url")
     
     # Mock LLM execution call
-    with patch("app.main.execute_llm_prompt", new_callable=AsyncMock) as mock_exec:
+    with patch("app.routers.evaluation.execute_llm_prompt", new_callable=AsyncMock) as mock_exec:
         mock_exec.return_value = "The answer is 2"
         
         payload = {

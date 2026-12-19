@@ -12,6 +12,7 @@ from app.evaluations.check_consistency import test_consistency_using_gemma3n_002
 from app.evaluations.check_summarization import test_summarization_using_gemma3n_002
 from app.evaluations.check_fluency import test_fluency_using_gemma3n_002
 
+from app.routers import trajectory
 from app.routers import evaluation, export, history, jobs, judge, models, rag, redteam, test_cases, verify
 
 app = FastAPI(title="VerifyAI Test Harness")
@@ -37,6 +38,7 @@ async def shutdown():
 # Routers
 # ---------------------------------------------------------------------------
 
+app.include_router(trajectory.router, prefix="/api")
 app.include_router(verify.router, prefix="/api")
 app.include_router(history.router, prefix="/api")
 app.include_router(models.router, prefix="/api")

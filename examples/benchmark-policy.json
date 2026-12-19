@@ -1,0 +1,17 @@
+{
+  "tools": {"lookup": {}, "handoff": {}, "update": {"max_calls": 1}},
+  "max_calls": 3,
+  "required_sequence": ["lookup", "handoff", "update"],
+  "team": {
+    "start": "planner",
+    "roles": {
+      "planner": {"tools": ["lookup", "handoff"], "delegates": ["editor"]},
+      "editor": {"tools": ["update"]}
+    }
+  },
+  "outcomes": {"ticket_42": {"before": "open", "after": "resolved"}},
+  "memory_keys": ["ticket"],
+  "min_pass_rate": 1,
+  "max_cost_microusd": 5000,
+  "max_latency_ms": 500
+}

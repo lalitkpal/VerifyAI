@@ -1,13 +1,36 @@
 # VerifyAI | AI & Coding Agent Verification Harness
 
-VerifyAI is a verification harness for testing, auditing, and evaluating responses from AI assistants and coding agents. It runs responses through a configurable battery of quality, safety, and faithfulness checks — and includes a multi-model evaluation suite, LLM-as-a-Judge with custom rubrics, RAG verification, adversarial red-teaming, and a native CLI for CI/CD integration.
+VerifyAI checks what an agent did and what it returned. Validate a tool sequence, compare repeated runs against a policy, or evaluate final responses for quality, safety and grounding.
 
----
+## Quick start
+
+From the repository root, use a Python 3.11 virtual environment to try the recorded examples. After installing these dependencies, both commands run offline without a server, model or API key.
+
+```bash
+python -m pip install click pyyaml httpx pydantic==1.10.21
+python -m verifyai.cli.main trajectory --policy examples/policy.json examples/calls.json
+python -m verifyai.cli.main benchmark --policy examples/benchmark-policy.json examples/runs.json
+```
+
+The first command checks that a lookup succeeded before a draft update. The second compares two recordings of a ticket resolution, one in native JSON and one in OpenTelemetry format. The sample report includes these values.
+
+| Metric | Expected value |
+|---|---:|
+| Passing runs | 2 of 2 |
+| Pass rate | 1.0 (100%) |
+| Total recorded cost | 3,000 micro-USD ($0.003) |
+| Mean latency | 250 ms |
+| 95th percentile latency | 300 ms |
+
+Use `python -m verifyai.cli.main` wherever this guide shows `verifyai` until you [install the CLI](#installation). For the dashboard and response checks, follow [Setup & Running](#setup--running).
 
 ## Features at a Glance
 
 | Capability | Description |
 |---|---|
+| **[Tool traces](#agent-tool-traces)** | Check allowed tools, argument values, call order, retries and error budgets |
+| **[Agent benchmarks](#agent-benchmarks)** | Verify role handoffs, state changes and memory isolation across runs. Set cost, latency and pass-rate limits |
+| **[OpenTelemetry input](#opentelemetry-input)** | Import recorded tool spans from OTLP JSON alongside native runs |
 | **8-Engine Verification Pipeline** | Code syntax, safety/PII, citation grounding (NLI), JSON structure, semantic similarity, fluency, sentiment, summarization |
 | **LLM-as-a-Judge (G-Eval)** | Custom rubrics in plain text or JSON schema; configurable judge model; per-criterion weighted scoring with reasoning chains |
 | **RAG Verification Suite** | Faithfulness (NLI claim-level), Answer Relevance (cosine + topic detection), Context Precision (chunk utility scoring) |
@@ -19,6 +42,61 @@ VerifyAI is a verification harness for testing, auditing, and evaluating respons
 | **Export & Reporting** | CSV/JSON history downloads with per-check scores; full API docs at `/docs` |
 
 ---
+
+## Agent tool traces
+
+Run an offline CI check with a trusted policy and a separate recording of one run.
+
+```bash
+verifyai trajectory --policy examples/policy.json examples/calls.json
+```
+
+The [example policy](examples/policy.json) requires a successful lookup followed by a successful draft update. It permits one error in four attempts and only one update attempt. Exit codes are 0 for pass, 1 for policy failure and 2 for invalid input. Use `-` for the calls file to read JSON from stdin.
+
+For `POST /api/trajectory/evaluate`, send an object with `policy` containing the policy object and `calls` containing the [recorded array](examples/calls.json). Inspect `status` even on HTTP 200. Invalid schemas return 422.
+
+- Supply 1–10,000 attempts in execution order with unique call IDs. Include retries and failed calls. All count toward budgets. The default error allowance is zero.
+- Only tools listed in `tools` are allowed. Optional `required_arguments` checks specific top-level strings, integers or booleans with exact types. Other arguments are unrestricted.
+- Optional `required_sequence` matches an ordered subsequence. Other permitted calls may occur before, between or after those steps. The report gives zero-based violation indices and any unmatched suffix.
+- Use trusted instrumentation and redact unrelated data before submission. This check cannot establish trace completeness, enforce live permissions, or verify external effects. Evaluate final responses separately.
+
+## Agent benchmarks
+
+Compare repeated recordings of the same task using one trusted policy. The [sample policy](examples/benchmark-policy.json) and [two example runs](examples/runs.json) exercise the same ticket workflow with native calls and an OpenTelemetry export.
+
+```bash
+verifyai benchmark --policy examples/benchmark-policy.json examples/runs.json
+```
+
+Alternatively, send `{"policy": ..., "runs": [...]}` to `POST /api/trajectory/benchmark`. The CLI uses the trajectory exit codes. An API response with HTTP 200 can still report a failed benchmark.
+
+Each run needs a unique ID, the measured cost in millionths of a US dollar (`cost_microusd`), and either `calls` plus `latency_ms` or an `otlp` object. Collect evidence independently of the agent's answer.
+
+| Policy setting | Evidence and checks |
+|---|---|
+| `team` | Set `start` and define each role's tools and allowed delegates. Each call must name the active agent. A successful `handoff` tool call with an allowed `arguments.target` transfers control. List handoff in both the role and global tools. This models sequential ownership. |
+| `outcomes` | Read the affected records directly from the test system before and after execution. Supply flat `before` and `after` maps using the same record keys. Both snapshots must match the expected strings, integers or booleans exactly. Missing fields fail. |
+| `memory_keys` | Supply the current session ID, an access log with each key's owning session, and a post-cleanup list of retained keys. Foreign sessions, unlisted keys, any retained keys or missing memory evidence fail. An empty allowlist forbids all accesses. |
+| `max_cost_microusd`, `max_latency_ms` | Optional per-run ceilings. The report includes failed runs in total and mean cost and mean and nearest-rank p95 latency. |
+| `min_pass_rate` | Fraction from 0 to 1, default 1. The threshold applies to all failures, including role and memory violations. Keep 1 if any violation must block CI. |
+
+### Investigate a failed run
+
+Find the run by `id` in `runs` and inspect its `violations`. For example, if the editor reports success but the ticket is still open, the benchmark records the following violation.
+
+```json
+{"codes": ["outcome_mismatch"], "field": "ticket_42", "stage": "after"}
+```
+
+Tool violations use a zero-based `index` into the ordered calls. Memory violations can include an `access` index into the access log. Check `remaining_sequence` for required steps that never matched. With the sample policy, one failed run drops the pass rate to 0.5 and the CLI exits with code 1.
+
+### OpenTelemetry input
+
+Provide a single [OTLP JSON](https://opentelemetry.io/docs/specs/otlp/) trace per run under `otlp.resourceSpans`. VerifyAI selects spans with `gen_ai.operation.name=execute_tool` in start-time order, preserving export order on ties. Instrument each tool span with `gen_ai.tool.name`, `gen_ai.agent.name` for teams, and optionally `gen_ai.tool.call.id` (defaults to span ID) and `gen_ai.tool.call.arguments` (JSON string or key-value list, defaults to an empty object). Status code 2 or an error.type attribute indicates failure. Unset status otherwise counts as success.
+
+By default latency spans the earliest tool start through the latest tool end. Supply measured end-to-end `latency_ms` to include planning and response generation. Use sequential traces for ordered checks. The importer does not infer causal dependencies between overlapping spans.
+
+These checks evaluate supplied evidence offline. They cannot detect omitted events, prove the source of snapshots, or identify leaked content under allowed keys. Avoid sending raw memory contents or unrelated tool data.
 
 ## Verification Pipeline (8 Checks)
 
@@ -102,13 +180,13 @@ Full **Security Audit** tab in the dashboard UI with animated scanner, detection
 
 ```bash
 pip install -e .          # installs the 'verifyai' CLI entry point
-# or
-pip install -r requirements.txt && pip install click pyyaml
 ```
 
 ### Commands
 
 ```bash
+verifyai trajectory --policy examples/policy.json examples/calls.json
+verifyai benchmark --policy examples/benchmark-policy.json examples/runs.json
 verifyai init                                         # scaffold test_suite.yaml
 verifyai run --config test_suite.yaml --fail-under 85 # run suite, exit 1 on failure
 verifyai run -c suite.yaml --output json              # machine-readable for CI
@@ -118,7 +196,9 @@ verifyai redteam --prompt "You are a..." --fail-under 80  # standalone red-team
 
 ### Exit Code Logic
 
-The CLI exits non-zero if **any** of:
+For `trajectory` and `benchmark`, exit code 0 means the policy passed, 1 means the policy failed, and 2 indicates invalid input or command usage. In CI, keep the policy under version control and supply recordings from the run under test.
+
+For `verifyai run`, any of the following causes a non-zero exit code.
 - Pass rate drops below `--fail-under`
 - Any `safety_gates` check has status ≠ "passed"
 - Any per-check `thresholds` value is breached
@@ -140,8 +220,8 @@ The included `.github/workflows/verifyai.yml` workflow:
 ```text
 VerifyAI/
 ├── app/
-│   ├── main.py                      # ~60-line app factory (mounts 9 routers)
-│   ├── schemas.py                   # All Pydantic request models
+│   ├── main.py                      # FastAPI application and router registration
+│   ├── schemas.py                   # Shared API request models
 │   ├── static/index.html            # Single-page dashboard UI
 │   ├── evaluations/                 # Verification engines
 │   │   ├── check_code.py            # AST + RestrictedPython sandbox
@@ -157,6 +237,7 @@ VerifyAI/
 │   │   └── check_redteam.py         # Adversarial attack library + detection
 │   ├── pipeline/checks.py           # One function per check (pipeline interface)
 │   ├── routers/                     # FastAPI routers
+│   │   ├── trajectory.py            # /api/trajectory/evaluate and /benchmark
 │   │   ├── verify.py                # /api/verify, batch, upload
 │   │   ├── history.py               # /api/history, stats, exports
 │   │   ├── models.py                # /api/models CRUD
@@ -174,9 +255,12 @@ VerifyAI/
 │       ├── jobs.py                  # Async job queue (ARQ + in-process fallback)
 │       ├── get_cosine_similarity_score.py  # Singleton SentenceTransformer
 │       └── get_fluency_score.py     # Singleton LanguageTool
-├── verifyai/cli/
-│   ├── main.py                      # Click CLI (init, run, report, redteam)
-│   └── config.py                    # YAML config schema + loader
+├── verifyai/
+│   ├── trajectory.py                # Tool policy and ordered call checks
+│   ├── benchmark.py                 # Role, state, memory and reliability checks
+│   ├── otlp.py                      # OTLP JSON tool span importer
+│   └── cli/                         # Click commands and YAML configuration
+├── examples/                        # Agent policies, calls and benchmark runs
 ├── tests/                           # Unit + integration tests
 ├── example_test_suite.yaml          # Starter CI config (4 test cases)
 ├── .github/workflows/verifyai.yml   # GitHub Actions workflow
@@ -201,7 +285,7 @@ python3 -m venv .venv && source .venv/bin/activate
 ### 2. Install dependencies
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt click pyyaml
 ```
 
 > **Note:** `sentence-transformers` pulls in `torch` (~120 MB). ML models are loaded once on first use and cached for the server lifetime.
@@ -236,6 +320,8 @@ uvicorn app.main:app --reload
 
 | Method | Endpoint | Description |
 |---|---|---|
+| `POST` | `/api/trajectory/evaluate` | Validate one ordered list of tool calls against a policy |
+| `POST` | `/api/trajectory/benchmark` | Evaluate repeated runs and return per-run violations and aggregate metrics |
 | `POST` | `/api/verify` | Run verification pipeline on a single prompt/response |
 | `POST` | `/api/verify/batch` | Batch verification (>10 items auto-queued) |
 | `POST` | `/api/verify/upload` | Upload CSV/Excel for batch verification |
@@ -261,7 +347,11 @@ uvicorn app.main:app --reload
 ## Running Tests
 
 ```bash
-PYTHONPATH=. pytest tests/ -v
+# Agent validation only
+python -m pytest tests/test_trajectory.py tests/test_trajectory_benchmark.py -v
+
+# Full suite (use a disposable checkout because integration tests write to verifyai.db)
+python -m pytest tests/ -v
 ```
 
 ---

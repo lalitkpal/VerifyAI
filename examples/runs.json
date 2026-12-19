@@ -1,0 +1,56 @@
+[
+  {
+    "id": "native",
+    "cost_microusd": 1200,
+    "latency_ms": 200,
+    "before": {"ticket_42": "open"},
+    "after": {"ticket_42": "resolved"},
+    "memory": {
+      "session": "first",
+      "accesses": [{"key": "ticket", "session": "first", "operation": "read"}],
+      "retained_keys": []
+    },
+    "calls": [
+      {"call_id":"1","agent":"planner","tool":"lookup","arguments":{},"status":"success"},
+      {"call_id":"2","agent":"planner","tool":"handoff","arguments":{"target":"editor"},"status":"success"},
+      {"call_id":"3","agent":"editor","tool":"update","arguments":{},"status":"success"}
+    ]
+  },
+  {
+    "id": "otel",
+    "cost_microusd": 1800,
+    "before": {"ticket_42": "open"},
+    "after": {"ticket_42": "resolved"},
+    "memory": {"session":"second","accesses":[],"retained_keys":[]},
+    "otlp": {"resourceSpans":[{"scopeSpans":[{"spans":[
+      {
+        "traceId":"11111111111111111111111111111111","spanId":"0000000000000001",
+        "name":"execute_tool lookup","startTimeUnixNano":"1000000000","endTimeUnixNano":"1100000000",
+        "attributes":[
+          {"key":"gen_ai.operation.name","value":{"stringValue":"execute_tool"}},
+          {"key":"gen_ai.agent.name","value":{"stringValue":"planner"}},
+          {"key":"gen_ai.tool.name","value":{"stringValue":"lookup"}}
+        ]
+      },
+      {
+        "traceId":"11111111111111111111111111111111","spanId":"0000000000000002",
+        "name":"execute_tool handoff","startTimeUnixNano":"1100000000","endTimeUnixNano":"1200000000",
+        "attributes":[
+          {"key":"gen_ai.operation.name","value":{"stringValue":"execute_tool"}},
+          {"key":"gen_ai.agent.name","value":{"stringValue":"planner"}},
+          {"key":"gen_ai.tool.name","value":{"stringValue":"handoff"}},
+          {"key":"gen_ai.tool.call.arguments","value":{"stringValue":"{\"target\":\"editor\"}"}}
+        ]
+      },
+      {
+        "traceId":"11111111111111111111111111111111","spanId":"0000000000000003",
+        "name":"execute_tool update","startTimeUnixNano":"1200000000","endTimeUnixNano":"1300000000",
+        "attributes":[
+          {"key":"gen_ai.operation.name","value":{"stringValue":"execute_tool"}},
+          {"key":"gen_ai.agent.name","value":{"stringValue":"editor"}},
+          {"key":"gen_ai.tool.name","value":{"stringValue":"update"}}
+        ]
+      }
+    ]}]}]}
+  }
+]
