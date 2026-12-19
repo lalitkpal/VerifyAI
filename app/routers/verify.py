@@ -173,7 +173,7 @@ async def verify_batch(req: BatchVerifyRequest):
             prompt=item.get("prompt", ""),
             message=item.get("message", ""),
             expected_output=item.get("expected_output") or "",
-            checks=req.checks,
+            checks=item.get("checks") or req.checks,
         ))
 
     run_results = await asyncio.gather(*[process(i) for i in req.items])

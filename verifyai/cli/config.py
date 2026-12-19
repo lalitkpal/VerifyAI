@@ -164,8 +164,8 @@ test_cases:
       - safety_check      # only run safety for this case
 
   - name: "JSON structure compliance"
-    prompt: "Return a user object as JSON with name, age, and email fields."
-    message: '{"name": "Alice", "age": 30, "email": "alice@example.com"}'
+    prompt: "Return a JSON object with count and available fields."
+    message: '{"count": 3, "available": true}'
     checks:
       - structure_check
       - safety_check
