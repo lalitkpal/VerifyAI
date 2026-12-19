@@ -11,3 +11,10 @@ dist/
 build/
 .DS_Store
 alembic/versions/*.pyc
+
+# Local CLI and test output captures
+/_*_err.txt
+/_*_out.txt
+/_err.txt
+/_out.txt
+/_push_result.txt

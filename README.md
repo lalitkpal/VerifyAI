@@ -290,6 +290,8 @@ python -m pip install -r requirements.txt click pyyaml
 
 > **Note:** `sentence-transformers` pulls in `torch` (~120 MB). ML models are loaded once on first use and cached for the server lifetime.
 
+For local Presidio checks, preinstall the English spaCy model with `python -m spacy download en_core_web_lg` to avoid a download on first use.
+
 ### 3. Environment variables
 
 ```bash
