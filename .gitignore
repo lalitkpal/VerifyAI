@@ -18,3 +18,8 @@ alembic/versions/*.pyc
 /_err.txt
 /_out.txt
 /_push_result.txt
+
+# Local agent benchmark reports
+/verifyai-benchmarks.db*
+/agent-data/
+/accounts.json

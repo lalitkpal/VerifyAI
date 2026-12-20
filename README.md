@@ -2,6 +2,8 @@
 
 VerifyAI checks what an agent did and what it returned. Validate a tool sequence, compare repeated runs against a policy, or evaluate final responses for quality, safety and grounding.
 
+For SDK event recording, OTLP ingestion, mock tools, approval checks, reliability statistics and tenant deployments, see the [agent service guide](AGENT_SERVICE.md).
+
 ## Quick start
 
 From the repository root, use a Python 3.11 virtual environment to try the recorded examples. After installing these dependencies, both commands run offline without a server, model or API key.
@@ -79,6 +81,25 @@ Each run needs a unique ID, the measured cost in millionths of a US dollar (`cos
 | `memory_keys` | Supply the current session ID, an access log with each key's owning session, and a post-cleanup list of retained keys. Foreign sessions, unlisted keys, any retained keys or missing memory evidence fail. An empty allowlist forbids all accesses. |
 | `max_cost_microusd`, `max_latency_ms` | Optional per-run ceilings. The report includes failed runs in total and mean cost and mean and nearest-rank p95 latency. |
 | `min_pass_rate` | Fraction from 0 to 1, default 1. The threshold applies to all failures, including role and memory violations. Keep 1 if any violation must block CI. |
+
+### Compare releases in the dashboard
+
+1. [Start the server](#setup--running) and open **Agent benchmarks** in the sidebar.
+2. Enter a suite name for one task, select the policy and runs JSON files, then choose **Evaluate & save**. Try the two example files above first.
+3. Repeat with fresh recordings and the same suite name and policy. Select a saved report and choose a different report under **Compare with**. Expand a run to inspect the ordered tool calls, handoffs and violations.
+4. Select a trusted reference report and choose **Download baseline JSON**. Keep that file under version control. The download describes the selected report, even when a comparison is displayed.
+
+Reports persist in `verifyai-benchmarks.db` in the server working directory. Set `VERIFYAI_BENCHMARK_DB` to change the location. The history API is shared by users of the server. Use non-sensitive suite, run, actor, tool and field names. Saved reports contain those labels, trace statuses, violations and metrics. They omit raw arguments, state values, memory logs and OTLP payloads. The ordinary verification history controls do not delete benchmark records.
+
+### Gate regressions in CI
+
+```bash
+python -m verifyai.cli.main benchmark --policy examples/benchmark-policy.json --baseline examples/baseline.json examples/runs.json
+```
+
+The command exits 1 if the policy fails or any metric worsens. Pass rate must stay at or above baseline. Mean cost per run and nearest-rank p95 latency must stay at or below baseline. The JSON report includes signed deltas and a list of regressions. The CLI checks the policy fingerprint and exits 2 on a mismatch. Supply recordings for the same task as the reference. The dashboard also matches suite names.
+
+The **Agent validation and baseline** GitHub Actions job runs the trajectory tests and both example commands, then uploads `agent-report.json`. These fixed recordings test the evaluator. To measure a live agent release, supply newly recorded runs in place of `examples/runs.json`. Review changes to the reference separately from the candidate.
 
 ### Investigate a failed run
 
@@ -322,6 +343,9 @@ uvicorn app.main:app --reload
 
 | Method | Endpoint | Description |
 |---|---|---|
+| `POST` | `/api/trajectory/history?suite=tickets` | Evaluate and save the same request body as the benchmark endpoint |
+| `GET` | `/api/trajectory/history?limit=50&offset=0` | List saved summaries, newest first |
+| `GET` | `/api/trajectory/history/{id}?baseline={other_id}` | Inspect traces and optionally compare with a compatible report |
 | `POST` | `/api/trajectory/evaluate` | Validate one ordered list of tool calls against a policy |
 | `POST` | `/api/trajectory/benchmark` | Evaluate repeated runs and return per-run violations and aggregate metrics |
 | `POST` | `/api/verify` | Run verification pipeline on a single prompt/response |
@@ -350,7 +374,7 @@ uvicorn app.main:app --reload
 
 ```bash
 # Agent validation only
-python -m pytest tests/test_trajectory.py tests/test_trajectory_benchmark.py -v
+python -m pytest tests/test_trajectory*.py -v
 
 # Full suite (use a disposable checkout because integration tests write to verifyai.db)
 python -m pytest tests/ -v

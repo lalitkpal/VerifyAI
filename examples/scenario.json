@@ -1,0 +1,25 @@
+{
+  "policy": {
+    "tools": {"lookup": {}, "resolve": {}},
+    "required_sequence": ["lookup", "resolve"],
+    "max_calls": 2,
+    "controls": {
+      "approval_tools": ["resolve"], "reviewers": ["supervisor"],
+      "max_checkpoint_gap_ms": 100, "require_completion": true
+    },
+    "outcomes": {"ticket": {"before": "open", "after": "closed"}}
+  },
+  "initial": {"ticket": "open"},
+  "mocks": {
+    "lookup": [{"arguments": {"id": 42}, "response": {"found": true}, "latency_ms": 80}],
+    "resolve": [{"arguments": {"id": 42}, "changes": {"ticket": "closed"}, "latency_ms": 90}]
+  },
+  "steps": [
+    {"agent": "editor", "tool": "lookup", "arguments": {"id": 42}},
+    {"agent": "editor", "tool": "resolve", "arguments": {"id": 42}}
+  ],
+  "evidence": {
+    "state": "completed", "checkpoints_ms": [80],
+    "approvals": [{"call_id": "1", "reviewer": "supervisor", "decision": "approved", "before_index": 1}]
+  }
+}

@@ -468,15 +468,38 @@ def trajectory(policy, trace):
 @cli.command("benchmark")
 @click.option("--policy", required=True, type=click.File("r", encoding="utf-8"))
 @click.argument("runs", type=click.File("r", encoding="utf-8"))
-def benchmark_runs(policy, runs):
+@click.option("--baseline", type=click.File("r", encoding="utf-8"),
+              help="Fail on lower pass rate, higher mean cost or higher p95 latency.")
+@click.option("--k", type=click.IntRange(min=1), default=1, show_default=True)
+def benchmark_runs(policy, runs, baseline, k):
     """Evaluate repeated agent runs with native calls or OTLP JSON spans."""
     from verifyai.benchmark import Benchmark, benchmark
+    from verifyai.regression import Baseline, compare
 
     try:
-        request = Benchmark(policy=json.load(policy), runs=json.load(runs))
+        request = Benchmark(policy=json.load(policy), runs=json.load(runs), k=k)
+        result = benchmark(request)
+        if baseline:
+            result["comparison"] = compare(result, Baseline.parse_obj(json.load(baseline)))
+            if result["comparison"]["regressions"]:
+                result["status"] = "failed"
     except (ValueError, OSError) as exc:
         raise click.UsageError(str(exc)) from exc
-    result = benchmark(request)
+    click.echo(json.dumps(result))
+    if result["status"] == "failed":
+        sys.exit(1)
+
+
+@cli.command("simulate")
+@click.argument("scenario", type=click.File("r", encoding="utf-8"))
+def run_scenario(scenario):
+    """Replay a JSON scenario using deterministic in-memory tools."""
+    from verifyai.scenario import Scenario, simulate
+
+    try:
+        result = simulate(Scenario.parse_obj(json.load(scenario)))
+    except (ValueError, OSError) as exc:
+        raise click.UsageError(str(exc)) from exc
     click.echo(json.dumps(result))
     if result["status"] == "failed":
         sys.exit(1)

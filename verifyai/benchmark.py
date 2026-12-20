@@ -5,6 +5,9 @@ from typing import Dict, List, Literal, Optional
 
 from pydantic import Field, confloat, root_validator, validator
 
+from verifyai.advanced import Controls, Evidence, assess, reliability
+from verifyai.adapters import normalize
+from verifyai.regression import policy_id
 from verifyai.otlp import import_trace
 from verifyai.trajectory import (Attempt, Limit, Name, Policy, Scalar, Schema,
                                  Trajectory, evaluate_trajectory, require_object)
@@ -37,12 +40,24 @@ class Transition(Schema):
 
 
 class BenchmarkPolicy(Policy):
+    controls: Optional[Controls] = None
     team: Optional[Team] = None
     outcomes: Dict[Name, Transition] = Field(default_factory=dict)
     memory_keys: Optional[List[Name]] = None
     min_pass_rate: confloat(ge=0, le=1) = 1
     max_cost_microusd: Optional[Limit] = None
     max_latency_ms: Optional[Duration] = None
+
+    @root_validator(skip_on_failure=True)
+    def validate_controls(cls, values):
+        controls = values.get("controls")
+        if controls:
+            if controls.forbid_delegation_cycles and not values.get("team"):
+                raise ValueError("Cycle validation requires a team")
+            if controls.approval_tools and (not controls.reviewers or
+                    not set(controls.approval_tools).issubset(values["tools"])):
+                raise ValueError("Approvals require allowed tools and named reviewers")
+        return values
 
     _objects = validator("outcomes", "team", pre=True, allow_reuse=True)(require_object)
 
@@ -70,10 +85,15 @@ class Run(Schema):
     cost_microusd: Limit
     before: Dict[Name, Scalar] = Field(default_factory=dict)
     after: Dict[Name, Scalar] = Field(default_factory=dict)
+    evidence: Optional[Evidence] = None
     memory: Optional[Memory] = None
 
     @root_validator(pre=True)
     def decode(cls, values):
+        if "framework" in values or "events" in values:
+            if "calls" in values or "otlp" in values:
+                raise ValueError("Supply only one trace format")
+            values["calls"] = normalize(values.pop("framework", None), values.pop("events", None))
         if "otlp" in values:
             if "calls" in values:
                 raise ValueError("Supply calls or otlp")
@@ -85,6 +105,14 @@ class Run(Schema):
 class Benchmark(Schema):
     policy: BenchmarkPolicy
     runs: List[Run] = Field(..., min_items=1, max_items=1000)
+
+    k: Limit = 1
+
+    @validator("k")
+    def valid_k(cls, k, values):
+        if not 1 <= k <= len(values.get("runs", [])):
+            raise ValueError("k must be between 1 and the run count")
+        return k
 
     @validator("runs")
     def unique_runs(cls, runs):
@@ -100,8 +128,11 @@ def check_run(policy, run):
     def fail(code, **location):
         issues.append(dict(codes=[code], **location))
 
+    if policy.controls:
+        assess(run, policy.controls, fail)
     if policy.team:
         active = policy.team.start
+        visited = {active}
         for index, call in enumerate(run.calls):
             role = policy.team.roles[active]
             if call.agent != active or call.tool not in role.tools:
@@ -111,6 +142,9 @@ def check_run(policy, run):
                 if target not in role.delegates:
                     fail("invalid_handoff", index=index)
                 elif call.status == "success":
+                    if policy.controls and policy.controls.forbid_delegation_cycles and target in visited:
+                        fail("delegation_cycle", index=index)
+                    visited.add(target)
                     active = target
 
     for key, transition in policy.outcomes.items():
@@ -149,7 +183,9 @@ def benchmark(request: Benchmark):
     rate = passed / len(reports)
     times = sorted(run.latency_ms for run in request.runs)
     cost = sum(run.cost_microusd for run in request.runs)
-    return dict(status="passed" if rate >= request.policy.min_pass_rate else "failed",
+    return dict(reliability=reliability(reports, request.runs, request.k),
+                policy_id=policy_id(request.policy),
+                status="passed" if rate >= request.policy.min_pass_rate else "failed",
                 passed=passed, pass_rate=rate, total_cost_microusd=cost,
                 mean_cost_microusd=cost / len(reports), mean_latency_ms=mean(times),
                 p95_latency_ms=times[ceil(len(times) * .95) - 1], runs=reports)

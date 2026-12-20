@@ -1,0 +1,12 @@
+**
+!app/
+!app/agent_service.py
+!app/routers/
+!app/routers/__init__.py
+!app/routers/trajectory.py
+!app/utils/
+!app/utils/benchmark_history.py
+!app/utils/agent_tasks.py
+!app/utils/collector.py
+!verifyai/
+!verifyai/*.py
