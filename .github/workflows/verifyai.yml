@@ -22,6 +22,37 @@ permissions:
   contents: read
 
 jobs:
+  agent-container:
+    name: Agent API and worker smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_agent_service.py
+
+  agent-regression:
+    name: Agent validation and baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install pytest fastapi==0.95.0 pydantic==1.10.21 httpx==0.25.2 click pyyaml
+      - run: python -m pytest -q tests/test_trajectory*.py
+      - run: python -m verifyai.cli.main trajectory --policy examples/policy.json examples/calls.json
+      - run: python -m verifyai.cli.main simulate examples/scenario.json
+      - name: Compare recorded runs with the approved baseline
+        run: |
+          python -m verifyai.cli.main benchmark --policy examples/benchmark-policy.json \
+            --baseline examples/baseline.json examples/runs.json > agent-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-report
+          path: agent-report.json
+
   verifyai:
     name: Prompt Regression & Safety Audit
     runs-on: ubuntu-latest

@@ -1,0 +1,6 @@
+{
+  "policy_id": "af98215c13135a29f1ca946af7b6c5fa498b826ce7b1fc142541b7a0a56b0be7",
+  "pass_rate": 1.0,
+  "mean_cost_microusd": 1500.0,
+  "p95_latency_ms": 300.0
+}

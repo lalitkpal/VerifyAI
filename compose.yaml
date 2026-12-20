@@ -1,0 +1,18 @@
+x-agent: &agent
+  build: .
+  restart: unless-stopped
+  read_only: true
+  volumes:
+    - reports:/data
+    - ./accounts.json:/config/accounts.json:ro
+
+services:
+  api:
+    <<: *agent
+    ports: ["127.0.0.1:8080:8000"]
+  worker:
+    <<: *agent
+    command: ["python", "-m", "app.agent_service"]
+
+volumes:
+  reports:
