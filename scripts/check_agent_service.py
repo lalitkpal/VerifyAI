@@ -2,16 +2,30 @@
 import hashlib
 import json
 import secrets
-import time
-from pathlib import Path
-from urllib.error import URLError
-from urllib.request import Request, urlopen
-
 import subprocess
+import time
+from contextlib import suppress
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 
 def compose(*args):
     subprocess.run(["docker", "compose", "-p", "verifyai-smoke", *args], check=True)
+
+
+def wait_for_api(send, attempts=35):
+    """Docker may accept and reset connections before Uvicorn starts."""
+    for attempt in range(attempts):
+        try:
+            send("trajectory/history")
+            return
+        except (URLError, ConnectionError, TimeoutError) as exc:
+            if isinstance(exc, HTTPError) and exc.code not in (502, 503, 504):
+                raise
+            if attempt + 1 == attempts:
+                raise RuntimeError(f"Agent API unavailable after {attempts} probes") from exc
+            time.sleep(1)
 
 
 def main():
@@ -30,14 +44,7 @@ def main():
         json.dump({hashlib.sha256(token.encode()).hexdigest(): account}, output)
     try:
         compose("up", "--build", "--detach", "--scale", "worker=2")
-        for _ in range(35):
-            try:
-                send("trajectory/history")
-                break
-            except URLError:
-                time.sleep(1)
-        else:
-            raise RuntimeError("Agent API did not start")
+        wait_for_api(send)
         payload = {"policy": json.loads(Path("examples/benchmark-policy.json").read_text()),
                    "runs": json.loads(Path("examples/runs.json").read_text()), "k": 2}
         task = send("tasks?suite=smoke", payload)["id"]
@@ -50,6 +57,10 @@ def main():
                 break
             time.sleep(1)
         raise RuntimeError("Agent worker failed the smoke benchmark")
+    except Exception:
+        with suppress(subprocess.CalledProcessError, OSError):
+            compose("logs", "--no-color", "--tail", "100")
+        raise
     finally:
         try:
             compose("down", "--volumes")
