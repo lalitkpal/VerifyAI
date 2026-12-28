@@ -505,6 +505,25 @@ def run_scenario(scenario):
         sys.exit(1)
 
 
+@cli.command("security")
+@click.argument("recording", type=click.File("r", encoding="utf-8"))
+@click.option("--exercise", is_flag=True, help="Also report synthetic variations of the first step.")
+def security_check(recording, exercise):
+    """Check recorded actions against the supplied security profile."""
+    from verifyai.security import Assessment, assess, generate
+
+    try:
+        request = Assessment.parse_obj(json.load(recording))
+        result = assess(request)
+        if exercise:
+            result["exercises"] = {name: assess(case) for name, case in generate(request).items()}
+    except (ValueError, OSError) as exc:
+        raise click.UsageError(str(exc)) from exc
+    click.echo(json.dumps(result))
+    if result["status"] != "passed":
+        sys.exit(1)
+
+
 def main():
     cli()
 

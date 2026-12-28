@@ -1,6 +1,6 @@
 # Agent workflows and deployment
 
-The local dashboard runs under `app.main`. Use it for development with trusted data. For shared environments, the separate `app.agent_service` entry point exposes agent APIs only. It does not serve the legacy dashboard, model credentials or local verification database.
+The local dashboard runs under `app.main`. Use it for development with trusted data. For shared environments, the separate `app.agent_service` entry point exposes agent APIs only. See [README.txt](README.txt) for the security center, gateway, roles, retention and deployment options. It does not serve the legacy dashboard, model credentials or local verification database.
 
 ## Replay a scenario
 
@@ -68,7 +68,7 @@ python -m verifyai.provision team_a
 docker compose up --build -d --scale worker=2
 ```
 
-The Compose API listens on loopback port 8080. The worker processes share a local SQLite volume with the API. For a local process deployment, install FastAPI, Pydantic and Uvicorn as pinned in the Dockerfile. Set `VERIFYAI_ACCOUNTS` to the absolute accounts file path and `VERIFYAI_DATA` to the same private directory for all processes. Run `python -m uvicorn app.agent_service:app --port 8080` and, in another terminal, `python -m app.agent_service`.
+The Compose API listens on loopback port 8080. The worker processes share a local SQLite volume with the API. For a local process deployment, install the packages listed in the Dockerfile. Set `VERIFYAI_ACCOUNTS` to the absolute accounts file path and `VERIFYAI_DATA` to the same private directory for all processes. Run `python -m uvicorn app.agent_service:app --port 8080` and, in another terminal, `python -m app.agent_service`.
 
 Send a bearer token in the Authorization header on every request. Each account has one actor, one lowercase tenant slug and one role. The server selects the database from the account. There is no client-selected tenant. Generate additional accounts with `--file` and merge their digest entries into the mounted file. Assign individual actor labels before sharing access. Remove old entries to revoke credentials. Keep the file readable by container UID 10001 and restrict write access to administrators. Recreate containers after replacing the bind-mounted file.
 
@@ -76,7 +76,8 @@ Send a bearer token in the Authorization header on every request. Each account h
 |---|---|
 | viewer | Read saved reports, job status and evidence exports |
 | operator | Viewer access plus evaluations, simulations, history writes, trace ingestion and job submissions |
-| auditor | Viewer access plus audit listing |
+| auditor | Viewer access plus audit listing, security reports, review decisions, incident resolution and session stops |
+| agent | Request authorization for actions in sessions assigned to the actor |
 | collector | Submit OTLP tool spans only |
 
 ### Capture live spans
@@ -87,8 +88,8 @@ The receiver keeps tool arguments in the tenant database to evaluate them. It re
 
 ### Queue, audit and export
 
-Submit a [benchmark body](README.md#agent-benchmarks) to `POST /api/tasks?suite=tickets`. Poll `GET /api/tasks/{id}` for queued, running, completed or failed. On completion, use the report ID in `GET /api/evidence/{report}` for a JSON download containing the tenant, policy fingerprint, results, tool trace, recorded review metadata and report audit entries. `GET /api/audit?limit=100&offset=0` lists report saves, exports, trace receipts, queue submissions and failures. Audit rows are ordinary database records, not tamper-evident attestations.
+Submit a [benchmark body](README.md#agent-benchmarks) to `POST /api/tasks?suite=tickets`. Poll `GET /api/tasks/{id}` for queued, running, completed or failed. On completion, use the report ID in `GET /api/evidence/{report}` for a JSON download containing the tenant, policy fingerprint, results, tool trace, recorded review metadata and report audit entries. `GET /api/audit?limit=100&offset=0` lists report saves, exports, trace receipts, queue submissions and failures. Audit sealing is optional. Configure it before writing the first audit row.
 
 Workers claim jobs for ten minutes. A crashed worker's lease can be reclaimed up to three total execution attempts. Only the current claimant can commit the result. Terminal jobs clear the queued payload. Failed evaluations still create a completed job with a failed policy status. Inspect both statuses.
 
-This deployment supports multiple worker processes on one host. Use a private volume and backups, TLS termination and request size limits before exposing the service. It does not include distributed storage, identity federation, encrypted application-level storage, or automated retention for reports and audit entries. The Docker CI smoke test uses an isolated Compose project and disposable accounts.
+The default SQLite deployment supports multiple worker processes on one host. Use a private volume and backups, TLS termination and request size limits before exposing the service. PostgreSQL and external bearer token validation are optional. Schedule retention separately and protect data at rest. The Docker CI smoke test uses an isolated Compose project and disposable accounts.

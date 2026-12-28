@@ -10,3 +10,7 @@
 !app/utils/collector.py
 !verifyai/
 !verifyai/*.py
+!app/static/
+!app/static/security.html
+!app/routers/security.py
+!app/utils/store.py

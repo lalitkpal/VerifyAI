@@ -1,0 +1,29 @@
+{
+  "profile": {
+    "actor": "agent", "goal": "resolve-ticket", "plan": ["resolve"],
+    "max_calls": 3, "max_tokens": 2000, "max_cost_microusd": 4000,
+    "seconds": 900, "trip_after": 3, "memory_sources": ["tickets"],
+    "tools": {
+      "resolve": {
+        "descriptor": {
+          "server": "https://tools.example.invalid/mcp", "owner": "support",
+          "version": "1", "authenticated": true, "scopes": ["ticket:update"],
+          "inputSchema": {"type": "object", "additionalProperties": false,
+            "properties": {"ticket": {"type": "integer", "minimum": 1}}, "required": ["ticket"]}
+        },
+        "destinations": ["support"], "classes": ["internal"], "limit": 2, "approval": true
+      }
+    }
+  },
+  "steps": [{
+    "tool": "resolve", "actor": "agent", "goal": "resolve-ticket",
+    "descriptor": {
+      "server": "https://tools.example.invalid/mcp", "owner": "support",
+      "version": "1", "authenticated": true, "scopes": ["ticket:update"],
+      "inputSchema": {"type": "object", "additionalProperties": false,
+        "properties": {"ticket": {"type": "integer", "minimum": 1}}, "required": ["ticket"]}
+    },
+    "arguments": {"ticket": 42}, "destination": "support", "classification": "internal",
+    "tokens": 200, "cost_microusd": 500, "elapsed_ms": 60, "status": "success", "approved": true
+  }]
+}

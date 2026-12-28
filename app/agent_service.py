@@ -6,7 +6,9 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
+from app.routers.security import router as security_router
+from app.utils.store import setting
 from pydantic import ValidationError, constr
 
 from app.routers.trajectory import load_report, router
@@ -19,7 +21,7 @@ from verifyai.trajectory import Name, Schema
 class Account(Schema):
     actor: Name
     tenant: constr(strict=True, regex=r"^[a-z0-9][a-z0-9_-]{0,62}\Z")
-    role: constr(regex=r"^(viewer|operator|auditor|collector)\Z")
+    role: constr(regex=r"^(viewer|operator|auditor|collector|agent)\Z")
 
 
 class Capture(Schema):
@@ -42,20 +44,56 @@ def database(tenant):
 
 app = FastAPI(title="VerifyAI Agent Service", redirect_slashes=False)
 app.include_router(router, prefix="/api")
+app.include_router(security_router)
+
+
+@app.get("/security", include_in_schema=False)
+def center():
+    return FileResponse(Path(__file__).parent / "static" / "security.html",
+                        headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
+
+
+def authenticate(token):
+    if not token:
+        return None
+    registry = accounts()
+    local = registry.get(hashlib.sha256(token.encode()).hexdigest())
+    if local:
+        return local
+    issuer = setting("VERIFYAI_OIDC_ISSUER")
+    audience = setting("VERIFYAI_OIDC_AUDIENCE")
+    key = setting("VERIFYAI_OIDC_PUBLIC_KEY")
+    if issuer and audience and key:
+        import jwt
+        try:
+            claims = jwt.decode(token, key, algorithms=["RS256"], issuer=issuer,
+                                audience=audience, options={"require": ["sub", "exp", "iat"]})
+        except jwt.InvalidTokenError:
+            return None
+        return registry.get("oidc:" + claims["sub"])
+    return None
 
 
 @app.middleware("http")
 async def authorize(request: Request, call_next):
+    path = request.scope["path"].rstrip("/")
+    if path == "/security" and request.method == "GET":
+        return await call_next(request)
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    account = accounts().get(hashlib.sha256(token.encode()).hexdigest())
+    account = authenticate(token)
     if not token or scheme.lower() != "bearer" or not account:
         return JSONResponse({"detail": "Authentication required"}, 401,
                             headers={"WWW-Authenticate": "Bearer"})
-    path = request.scope["path"].rstrip("/")
-    if path == "/v1/traces":
+    if account.role == "agent":
+        allowed = (request.method == "POST" and path.startswith("/api/security/sessions/")
+                   and path.endswith("/authorize"))
+    elif path == "/v1/traces":
         allowed = account.role in ("collector", "operator")
     elif path == "/api/audit":
         allowed = account.role == "auditor"
+    elif path.startswith("/api/security/") and account.role == "auditor":
+        allowed = request.method == "GET" or path.startswith(("/api/security/reviews/",
+            "/api/security/incidents/")) or path.endswith("/stop")
     elif request.method == "GET":
         allowed = account.role != "collector"
     else:
