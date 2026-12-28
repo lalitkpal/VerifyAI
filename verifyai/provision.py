@@ -17,7 +17,7 @@ def main():
         parser.error("Choose a lowercase tenant name with letters, numbers, _ or -")
     if not sys.stdout.isatty():
         parser.error("Run interactively to avoid logging generated tokens")
-    keys = {role: secrets.token_urlsafe(32) for role in ("operator", "viewer", "auditor", "collector")}
+    keys = {role: secrets.token_urlsafe(32) for role in ("operator", "viewer", "auditor", "collector", "agent")}
     entries = {hashlib.sha256(token.encode()).hexdigest(): {
         "actor": role, "role": role, "tenant": args.tenant} for role, token in keys.items()}
     with args.file.open("x") as output:

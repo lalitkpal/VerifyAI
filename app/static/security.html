@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VerifyAI · Security center</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#172337;font:15px/1.55 system-ui,sans-serif}
+header{background:#132233;color:white;padding:18px 5%;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+header b{font-size:22px;letter-spacing:-1px}header b span{color:#ffad62}header small{margin-left:auto;color:#ccdcf0}
+main{max-width:1320px;margin:auto;padding:36px 5%}h1{letter-spacing:-1.5px;font-size:34px;margin:0}h2{font-size:17px;margin:0 0 12px}
+button,input,select{font:inherit;padding:9px 14px;border-radius:7px;border:1px solid #d0d6dd;color:inherit;background:white}
+button{font-weight:600;cursor:pointer;color:#173150}button:hover{background:#eef4fb}button.primary{background:#164ea0;color:white;border-color:#164ea0}
+button.danger,.critical,.high{color:#ad301d}.good{color:#016752}button:disabled{opacity:.45}
+form,section,article{background:white;border:1px solid #dfe4ea;border-radius:12px;padding:20px;margin:18px 0;overflow:auto}
+form,nav,.line{display:flex;gap:10px;align-items:center;flex-wrap:wrap}input{min-width:0;flex:1}small,#message{color:#52657b}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px}article{margin:0}strong{display:block;font-size:28px;font-variant-numeric:tabular-nums}
+nav{margin-top:24px}nav button{border:0;background:none}nav .active{background:#dceafe;color:#134ca4}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{padding:12px 10px;border-bottom:1px solid #edf0f4;max-width:340px;overflow-wrap:anywhere;vertical-align:top}
+th{font-weight:600;background:#f7f9fb;color:#485c72}td button{font-size:13px;padding:5px 10px;margin:0 4px 4px 0}
+.bar{display:block;height:10px;background:#e16545;border-radius:3px}code{font-size:12px;overflow-wrap:anywhere}
+[hidden]{display:none!important}#message{min-height:24px}#logout{padding:5px 12px}#access{max-width:660px}
+</style></head>
+<body><header><b>Verify<span>AI</span></b> Agent operations <small id="live"></small><button hidden id="logout">Disconnect</button></header>
+<main><h1>Security center</h1>
+<form id="access"><label for="token">Service token</label><input id="token" type="password" autocomplete="off" required><button class="primary">Connect</button></form>
+<p id="message" role="status">Use a viewer, operator or auditor account. The token stays in this tab’s memory.</p>
+<div id="board" hidden><div id="cards"></div><nav id="nav"></nav><div id="content"></div></div>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+let token='', tab='Activity', data, timer, epoch=0
+function add(parent,tag,text='',cls=''){
+ const item=document.createElement(tag);item.textContent=text;item.className=cls;parent.append(item);return item
+}
+function button(parent,text,run,cls=''){
+ const b=add(parent,'button',text,cls);b.onclick=async()=>{b.disabled=true;try{await run()}catch(e){$('message').textContent=e.message}finally{b.disabled=false}}
+}
+async function api(path,method='GET'){
+ const response=await fetch('/api/security/'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token}})
+ if(!response.ok)throw Error('Request failed ('+response.status+'). Check your access or refresh.')
+ return response.json()
+}
+function table(title,headers,rows){
+ const area=add($('content'),'section');add(area,'h2',title)
+ if(!rows.length){add(area,'small','No matching records.');return}
+ const t=add(area,'table'), head=add(t,'tr')
+ headers.forEach(h=>add(head,'th',h))
+ for(const row of rows){
+  const tr=add(t,'tr')
+  for(const value of row){const cell=add(tr,'td');if(typeof value==='function')value(cell);else cell.textContent=value}
+ }
+}
+const when=t=>new Date(t*1000).toLocaleString()
+const mutate=async(path,question)=>{if(confirm(question)){await api(path,'POST');await refresh()}}
+function render(){
+ const {events,sessions,role}=data
+ const audit=role==='auditor', manage=audit||role==='operator'
+ const pending=events.filter(e=>e.outcome==='review'&&!e.resolved)
+ const incidents=events.filter(e=>['deny','drift'].includes(e.outcome))
+ const active=s=>!s.stopped&&s.expires>Date.now()/1000
+ for(const key of ['cards','content','nav'])$(key).replaceChildren()
+ for(const [label,n] of [['Active sessions',sessions.filter(active).length],['Authorized calls',events.filter(e=>e.outcome==='allow').length],['Awaiting review',pending.length],['Open incidents',incidents.filter(e=>!e.resolved).length]]){
+  const card=add($('cards'),'article');add(card,'small',label);add(card,'strong',n)
+ }
+ for(const name of ['Activity','Sessions','Tools','Reviews','Incidents','Trends',...(audit?['Evidence']:[])]){
+  button($('nav'),name,()=>{tab=name;render()},tab===name?'active':'')
+ }
+ if(tab==='Sessions')table('Agent inventory',['Agent / goal','Session','State','Calls','Tokens','Cost (µUSD)','Control'],sessions.map(s=>[s.actor+' · '+s.goal,s.id,s.stopped?'Stopped':active(s)?'Active':'Expired',s.calls,s.tokens,s.cost,c=>{
+ if(manage&&active(s))button(c,'Stop',()=>mutate('sessions/'+s.id+'/stop','Stop future actions for '+s.actor+'?'),'danger')
+ }]))
+ if(tab==='Tools')table('Approved inventory',['Agent','Tool','Server','Owner','Version','Scopes','Calls'],sessions.flatMap(s=>Object.entries(s.tools).map(([name,t])=>[s.actor,name,t.server,t.owner,t.version,t.scopes.join(', '),s.counts[name]||0])))
+ if(tab==='Activity'||tab==='Reviews'||tab==='Incidents'){
+ const list=tab==='Reviews'?pending:tab==='Incidents'?incidents:events
+ table(tab==='Activity'?'Execution timeline':tab,['Time','Agent / tool','Decision','Evidence','Session / action','Control'],list.map(e=>[
+ when(e.created),e.actor+' → '+e.tool,c=>add(c,'b',e.outcome+' · '+e.severity,e.severity),e.codes.join(', ')||'Passed checks',
+ c=>{add(c,'code',e.session);if(e.fingerprint)add(c,'code',' · '+e.fingerprint)},c=>{
+ if(e.resolved){add(c,'small',e.resolved);return}
+ if(e.outcome==='review'&&audit)for(const d of ['approved','rejected'])button(c,d==='approved'?'Approve':'Reject',()=>mutate('reviews/'+e.id+'/'+d,'Confirm '+d+' for '+e.tool+' after verifying action fingerprint '+e.fingerprint+' with the executor.'),d==='approved'?'primary':'danger')
+ if(manage&&incidents.includes(e))button(c,'Resolve',()=>mutate('incidents/'+e.id+'/resolve','Close this incident?'))
+ }]))
+ }
+ if(tab==='Trends'){
+ const days=new Map()
+ for(const e of events){const day=new Date(e.created*1000).toISOString().slice(0,10);if(!days.has(day))days.set(day,[0,0,0]);const v=days.get(day);v[0]++;if(incidents.includes(e))v[1]++;if(e.severity==='critical')v[2]++}
+ table('Daily risk trend',['UTC day','Events','Incidents','Critical','Incident share'],Array.from(days,([day,[total,n,k]])=>[day,total,n,k,c=>{add(c,'small',(100*n/total).toFixed(1)+'%');add(c,'span','','bar').style.width=100*n/total+'%'}]))
+ }
+ if(tab==='Evidence'){
+ const box=add($('content'),'section');add(box,'h2','Control evidence')
+ add(box,'p','Counts reflect observed flags. A zero count does not establish compliance.')
+ button(box,'Generate report',async()=>{
+ const generation=epoch,report=await api('report')
+ if(generation!==epoch||tab!=='Evidence')return
+ add(box,'p','Audit chain · '+report.audit.status)
+ table('Observed flags',['Mapping','Signals'],Object.entries(report.controls).map(([name,signals])=>[name,Object.entries(signals).map(([k,v])=>k+' × '+v).join(', ')]))
+ const link=add(box,'a','Download JSON');link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));link.download='security.json'
+ })
+ }
+}
+async function refresh(){
+ const generation=++epoch;clearTimeout(timer)
+ try{
+ const snapshot=await api('overview')
+ if(generation!==epoch)return
+ data=snapshot;$('board').hidden=$('logout').hidden=false;$('access').hidden=true
+ $('message').textContent='Tenant activity · '+data.role+' · refreshed every 10 seconds'
+ $('live').textContent='Updated '+new Date().toLocaleTimeString()
+ render()
+ }catch(e){if(generation!==epoch)return;disconnect();$('message').textContent=e.message;return}
+ timer=setTimeout(()=>{if(tab!=='Evidence')refresh();else timer=setTimeout(refresh,60000)},10000)
+}
+function disconnect(){epoch++;clearTimeout(timer);token='';data=null;tab='Activity';$('board').hidden=$('logout').hidden=true;$('access').hidden=false;$('content').replaceChildren();$('cards').replaceChildren();$('live').textContent='';$('message').textContent='Disconnected.'}
+$('logout').onclick=disconnect
+$('access').onsubmit=e=>{e.preventDefault();token=$('token').value.trim();$('token').value='';refresh()}
+</script></body></html>

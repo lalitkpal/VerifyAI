@@ -4,6 +4,18 @@ VerifyAI checks what an agent did and what it returned. Validate a tool sequence
 
 For SDK event recording, OTLP ingestion, mock tools, approval checks, reliability statistics and tenant deployments, see the [agent service guide](AGENT_SERVICE.md).
 
+## Agent security and runtime controls
+
+See [README.txt](README.txt) for the security center, MCP inventory, gateway integration, review workflow, governance exports and PostgreSQL deployment. The authenticated service hosts the security center at [localhost:8080/security](http://127.0.0.1:8080/security). The local dashboard runs separately.
+
+After installing the project, run the [synthetic security fixture](examples/security.json) offline.
+
+```bash
+python -m verifyai.cli.main security examples/security.json --exercise
+```
+
+The command checks the original trace and generates ten variations. A trusted executor can use [dispatch](verifyai/gateway.py) to enforce a decision before invoking a tool. The executor must supply trusted identity, destination and usage metadata.
+
 ## Quick start
 
 From the repository root, use a Python 3.11 virtual environment to try the recorded examples. After installing these dependencies, both commands run offline without a server, model or API key.

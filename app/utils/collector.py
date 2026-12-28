@@ -30,7 +30,7 @@ def ingest(payload):
                              time.time(), json.dumps(calls[0], allow_nan=False)))
     with history.connection() as db:
         initialize(db)
-        db.executemany("INSERT OR IGNORE INTO spans VALUES(?,?,?,?,?,?)", rows)
+        db.executemany("INSERT INTO spans(trace,span,start,finish,received,attempt) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING", rows)
         for trace in {row[0] for row in rows}:
             history.audit(db, "trace.received", trace)
 
