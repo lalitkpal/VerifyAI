@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VerifyAI · Privacy center</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#182d40;font:15px/1.55 system-ui,sans-serif}
+header{background:#122739;color:white;padding:18px 6%;display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+header b{font-size:21px}b span{color:#ffb660}header a{color:white;margin-left:auto}
+main{max-width:1240px;margin:auto;padding:32px 5%}h1{margin:0;font-size:34px;letter-spacing:-1px}p{color:#455f72}
+form,section,article{background:white;border:1px solid #dae2e9;border-radius:12px;padding:18px;margin:16px 0;overflow:auto}
+form,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}label{display:grid;gap:4px;min-width:0}
+input,button,select{min-width:0;max-width:100%;border-radius:7px;padding:9px;border:1px solid #bfccd6;background:white;color:inherit;font:inherit}
+button{cursor:pointer;font-weight:600}button.primary{background:#0c645a;color:white;border-color:#0c645a}
+button:hover{border-color:#096359}button:disabled{opacity:.5}#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:12px}
+article{margin:0}strong{display:block;font-size:24px}h2{font-size:18px}table{border-collapse:collapse;text-align:left;width:100%;font-size:14px}
+th,td{padding:10px;border-bottom:1px solid #e6ebf0;vertical-align:top;overflow-wrap:anywhere}th{background:#f4f7fa}
+.failed{color:#b22b1d}.passed{color:#056052}.inconclusive,.manual_review,.not_tested{color:#885400}
+[hidden]{display:none!important}#msg{min-height:22px}#login input{flex:1}
+</style></head>
+<body><header><b>Verify<span>AI</span></b> Privacy assurance <a href="/security">Security center</a><button hidden id="exit">Disconnect</button></header>
+<main><h1>Privacy compliance center</h1>
+<p>Assess synthetic or pseudonymous recordings. Technical results require legal review.</p>
+<form id="login"><label for="token">Service token</label><input id="token" type="password" autocomplete="off" required><button class="primary">Connect</button></form>
+<p id="msg" role="status"></p>
+<div id="workspace" hidden>
+<form id="assessment"><label>Scenario JSON<input id="file" type="file" accept=".json" required></label>
+<label><span><input id="save" type="checkbox"> Save report in tenant history</span></label>
+<button class="primary">Assess</button></form>
+<nav><select aria-label="Report history" id="history"></select><button id="open">Open report</button></nav>
+<div id="view" hidden>
+<p id="phase"></p><div id="cards"></div>
+<section><nav><b>Download evidence</b><div id="formats"></div></nav></section>
+<nav><label>Framework<select id="law"></select></label><label>Result<select id="status"></select></label></nav>
+<div id="controls"></div><div id="lineage"></div><div id="rights"></div><div id="providers"></div><div id="evidence"></div>
+</div></div></main>
+<script>
+const $=id=>document.getElementById(id)
+let token='',report,submitted,session=0
+function node(parent,tag,text,cls=''){
+ const n=document.createElement(tag);n.textContent=text;n.className=cls;parent.append(n);return n
+}
+async function request(path,payload){
+ const generation=session
+ const r=await fetch('/api/privacy/'+path,{method:payload?'POST':'GET',cache:'no-store',
+ headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:payload})
+ if(session!==generation)throw Error('Disconnected')
+ if(!r.ok)throw Error(r.status===422?'Invalid scenario. Check the fields against examples/privacy.json.':'Request failed ('+r.status+'). Check access.')
+ const data=await r.blob()
+ if(session!==generation)throw Error('Disconnected')
+ return data
+}
+function bind(id,task){
+ $(id).onclick=async e=>{e.preventDefault();$(id).disabled=true
+ try{await task()}catch(err){$('msg').textContent=err.message}finally{$(id).disabled=false}}
+}
+function table(id,title,labels,rows){
+ $(id).replaceChildren()
+ const box=node($(id),'section','');node(box,'h2',title)
+ if(!rows.length){node(box,'p','No matching evidence.');return}
+ const t=node(box,'table',''),head=node(t,'tr','')
+ labels.forEach(s=>node(head,'th',s))
+ rows.forEach(row=>{const tr=node(t,'tr','');row.forEach(s=>node(tr,'td',s,typeof s==='string'&&Object.hasOwn(report.counts,s)?s:''))})
+}
+function controls(){
+ const rows=report.controls.filter(r=>(!$('law').value||r.framework===$('law').value)&&(!$('status').value||r.status===$('status').value))
+ table('controls','Control results',['Framework','Control','Reference','Status','Review action','Events'],
+ rows.map(r=>[r.framework.toUpperCase(),r.control,r.reference,r.status,r.detail,r.indices.join(', ')]))
+}
+function show(data,body){
+ report=data;submitted=body;$('view').hidden=false
+ $('msg').textContent='Technical gate · '+report.technical_gate+' — '+(report.id?'Saved':'Not saved')
+ $('phase').textContent=Object.entries(report.packs).map(([k,v])=>k.toUpperCase()+' · '+v.version+' · '+v.phase+' from '+v.effective).join(' / ')
+ $('cards').replaceChildren()
+ for(const [name,n] of Object.entries(report.counts))node(node($('cards'),'article',name.replaceAll('_',' '),name),'strong',n)
+ $('formats').replaceChildren()
+ for(const fmt of ['json','csv','xlsx','pdf','html']){
+ const b=node($('formats'),'button',fmt.toUpperCase())
+ b.onclick=async()=>{try{
+ const path=report.id?'reports/'+report.id:'assess'
+ const blob=await request(path+'?fmt='+fmt,report.id?null:submitted)
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='privacy.'+fmt;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+ }catch(e){$('msg').textContent=e.message}}
+ }
+ for(const [id,values] of [['law',new Set(report.controls.map(c=>c.framework))],['status',Object.keys(report.counts)]]){
+ $(id).replaceChildren(new Option('All',''),...Array.from(values,v=>new Option(v,v)));$(id).onchange=controls}
+ controls()
+ table('lineage','Data flows',['Event','Source → recipient','Channel','Region','Purpose','Fields','Outcome'],report.lineage.map(f=>[f.index,f.source+' → '+f.destination,f.channel,f.region,f.purpose,f.fields.join(', '),f.blocked?'Blocked':'Executed']))
+ table('rights','Rights exercises',['Framework','Right','Evidence','Store probes'],report.rights.map(r=>[r.framework,r.right,r.evidence||'Missing',Object.entries(r.probes).map(([k,v])=>k+' · '+v).join(', ')]))
+ table('providers','Processor register',['Recipient','Regions','Agreement','Transfer records','Training'],Object.entries(report.providers).map(([k,v])=>[k,v.regions.join(', '),v.agreement||'Missing',Object.values(v.transfers).join(', '),String(v.training)]))
+ table('evidence','Evidence & applicability',['Item','Value'],[...Object.entries(report.evidence),['Review other frameworks',report.applicability.review.join(', ')||'None suggested']])
+}
+async function historyList(){
+ const items=JSON.parse(await (await request('reports')).text())
+ $('history').replaceChildren(...items.map(r=>new Option(new Date(r.created).toLocaleString()+' · '+r.gate,r.id)))
+ $('open').disabled=!items.length
+}
+$('login').onsubmit=async e=>{e.preventDefault();token=$('token').value.trim();$('token').value=''
+ try{await historyList();$('login').hidden=true;$('exit').hidden=$('workspace').hidden=false;$('msg').textContent='Use examples/privacy.json to try the workflow.'}catch(err){token='';$('msg').textContent=err.message}}
+$('exit').onclick=()=>{session++;token='';submitted=null;report=null;location.reload()}
+$('assessment').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true
+ try{const body=await $('file').files[0].text(),save=$('save').checked
+ const result=JSON.parse(await (await request('assess?save='+save,body)).text())
+ show(result,save?null:body);if(save)await historyList()}catch(err){$('msg').textContent=err.message}finally{b.disabled=false}}
+bind('open',async()=>show(JSON.parse(await (await request('reports/'+$('history').value)).text()),null))
+</script></body></html>

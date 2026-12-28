@@ -1,4 +1,5 @@
 import os
+from verifyai.personal import history_mode, sanitize
 import json
 import uuid
 import base64
@@ -11,7 +12,7 @@ from cryptography.fernet import Fernet
 # API Key Encryption
 # ---------------------------------------------------------------------------
 # The encryption key is read from the VERIFYAI_SECRET_KEY environment variable.
-# If not set, a fresh key is generated and printed once so the operator can
+# If not set, a temporary key is generated. Configure the variable to
 # persist it. Keys stored in the DB are Fernet-encrypted; plaintext keys
 # never leave this module.
 
@@ -22,12 +23,7 @@ def _get_fernet() -> Fernet:
         key = raw.encode() if isinstance(raw, str) else raw
     else:
         key = Fernet.generate_key()
-        print(
-            f"\n[VerifyAI] WARNING: VERIFYAI_SECRET_KEY not set. "
-            f"Generated a temporary key for this session:\n"
-            f"  {key.decode()}\n"
-            f"Set this as an environment variable to persist encrypted keys across restarts.\n"
-        )
+        print("[VerifyAI] Temporary encryption key in use. Configure VERIFYAI_SECRET_KEY for persistence.")
     return Fernet(key)
 
 _fernet = _get_fernet()
@@ -179,16 +175,20 @@ async def save_verification_run(
     failed_count: int
 ) -> str:
     run_id = str(uuid.uuid4())
+    if history_mode() == "zero":
+        return run_id
+    safe = sanitize(dict(source=source, prompt=prompt, message=message,
+                         expected_output=expected_output, results=results))
     timestamp = datetime.utcnow().isoformat()
     query = verification_runs.insert().values(
         id=run_id,
         timestamp=timestamp,
-        source=source,
-        prompt=prompt,
-        message=message,
-        expected_output=expected_output,
+        source=safe["source"],
+        prompt=safe["prompt"],
+        message=safe["message"],
+        expected_output=safe["expected_output"],
         status=status,
-        results=json.dumps(results),
+        results=json.dumps(safe["results"]),
         passed_count=passed_count,
         failed_count=failed_count
     )
@@ -207,15 +207,15 @@ async def get_verification_runs():
         try:
             d["results"] = json.loads(d["results"])
         except Exception:
-            pass
-        result_list.append(d)
+            d["results"] = {}
+        result_list.append(sanitize(d))
     return result_list
 
 async def get_stats():
     await init_db()
     query = "SELECT source, status, passed_count, failed_count FROM verification_runs"
     rows = await database.fetch_all(query)
-    return [dict(row) for row in rows]
+    return [dict(row, source="private") for row in rows]
 
 async def clear_history():
     await init_db()

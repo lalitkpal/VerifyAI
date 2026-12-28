@@ -1,3 +1,4 @@
+from verifyai.personal import outgoing
 import ollama
 from ollama import chat
 
@@ -35,6 +36,7 @@ def get_gemma3n_response(input_text: str) -> str:
     """
     Invokes the selected local Ollama model to generate a response.
     """
+    input_text = outgoing(input_text)
     selected_model = get_available_model()
     if not selected_model:
         raise ConnectionError("Ollama is offline or no local models are installed.")

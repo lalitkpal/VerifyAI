@@ -6,6 +6,7 @@ workers. When Redis is absent, an in-process asyncio-based fallback is used so
 the app works in dev/local environments without a Redis dependency.
 """
 import asyncio
+from verifyai.personal import history_mode, sanitize
 import os
 import uuid
 from datetime import datetime
@@ -69,14 +70,14 @@ async def _execute_batch_job(job_id: str, items: list[dict], model_description: 
                 "passed_runs": passed,
                 "failed_runs": len(run_results) - passed,
                 "total_runs": len(run_results),
-                "results": list(run_results),
+                "results": [sanitize(r) for r in run_results],
             },
         })
     except Exception as exc:
         _jobs[job_id].update({
             "status": "failed",
             "completed_at": datetime.utcnow().isoformat(),
-            "error": str(exc),
+            "error": type(exc).__name__,
         })
 
 
@@ -89,12 +90,12 @@ async def enqueue_batch_job(items: list[dict], model_description: str, checks: l
 
     Falls back to in-process asyncio background task when Redis is unavailable.
     """
-    job = _new_job("batch_verify", {"item_count": len(items), "model_description": model_description})
+    job = _new_job("batch_verify", {"item_count": len(items)})
     job_id = job["id"]
     _jobs[job_id] = job
 
     redis_url = os.environ.get("REDIS_URL", "")
-    if redis_url:
+    if redis_url and os.getenv("VERIFYAI_ALLOW_RAW_REDIS") == "1" and history_mode() != "zero":
         try:
             from arq import create_pool
             from arq.connections import RedisSettings

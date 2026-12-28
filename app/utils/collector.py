@@ -1,5 +1,7 @@
 """Collect only execute_tool spans. Keep arguments temporarily for policy checks."""
 import json
+import os
+from app.utils.private_payload import seal, unseal
 import re
 import time
 
@@ -26,8 +28,10 @@ def ingest(payload):
                 if not re.fullmatch("[0-9a-f]{32}", trace) or not re.fullmatch("[0-9a-f]{16}", sid):
                     raise ValueError
                 calls, _ = import_trace({"resourceSpans": [{"scopeSpans": [{"spans": [span]}]}]})
+                if os.getenv("VERIFYAI_TRACE_MODE") == "metadata":
+                    calls[0]["arguments"] = {}
                 rows.append((trace, sid, int(span["startTimeUnixNano"]), int(span["endTimeUnixNano"]),
-                             time.time(), json.dumps(calls[0], allow_nan=False)))
+                             time.time(), seal(json.dumps(calls[0], allow_nan=False))))
     with history.connection() as db:
         initialize(db)
         db.executemany("INSERT INTO spans(trace,span,start,finish,received,attempt) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING", rows)
@@ -42,4 +46,4 @@ def load(trace):
                           (trace,)).fetchall()
     if not rows:
         raise LookupError
-    return [json.loads(row["attempt"]) for row in rows], (max(r["finish"] for r in rows)-rows[0]["start"])/1e6
+    return [json.loads(unseal(row["attempt"])) for row in rows], (max(r["finish"] for r in rows)-rows[0]["start"])/1e6

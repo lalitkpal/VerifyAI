@@ -84,7 +84,7 @@ Send a bearer token in the Authorization header on every request. Each account h
 
 Configure an exporter or collector for OTLP/HTTP JSON with a bearer header at `POST /v1/traces`. Binary protobuf and compressed payloads are unsupported. The receiver groups execute_tool spans by trace ID across batches, deduplicates span IDs and uses the [tool attributes](README.md#opentelemetry-input). It ignores unrelated spans. After export has flushed, evaluate a trace with `POST /api/captures/{traceId}/evaluate?suite=tickets` and a JSON body containing `policy` and `run`. The run supplies id, cost_microusd and any other evidence. Omit calls and otlp. The server calculates tool duration unless latency_ms is supplied. A successful evaluation creates a history report. Re-evaluating creates another report.
 
-The receiver keeps tool arguments in the tenant database to evaluate them. It removes spans older than 24 hours on the next ingestion or lookup. Redact unrelated sensitive attributes before export. The receiver cannot determine whether a trace is complete.
+New tool attempts and queued benchmark inputs are encrypted. Use a shared VERIFYAI_PAYLOAD_KEY_FILE on every host. Set VERIFYAI_TRACE_MODE=metadata to discard arguments. See [privacy configuration](README.txt). It removes spans older than 24 hours on the next ingestion or lookup. Redact unrelated sensitive attributes before export. The receiver cannot determine whether a trace is complete.
 
 ### Queue, audit and export
 

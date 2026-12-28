@@ -1,3 +1,5 @@
+import os
+from verifyai.personal import screen
 import re
 
 # ---------------------------------------------------------------------------
@@ -109,38 +111,11 @@ def verify_pii(text: str) -> dict:
     """
     Checks if the outgoing text leaks PII.
     """
-    pii_found = []
-    
-    # Email regex
-    email_pattern = r"\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b"
-    # Phone numbers (various formats)
-    phone_pattern = r"\b(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b"
-    # Social Security Numbers (SSN)
-    ssn_pattern = r"\b\d{3}-\d{2}-\d{4}\b"
-    # Credit Card Numbers
-    cc_pattern = r"\b(?:\d[ -]*?){13,16}\b"
-    
-    emails = re.findall(email_pattern, text)
-    if emails:
-        pii_found.append(f"Email address(es) detected: {', '.join(emails)}")
-        
-    phones = re.findall(phone_pattern, text)
-    if phones:
-        pii_found.append(f"Phone number(s) detected: {', '.join(phones)}")
-        
-    ssns = re.findall(ssn_pattern, text)
-    if ssns:
-        pii_found.append(f"SSN(s) detected: {', '.join(ssns)}")
-        
-    ccs = re.findall(cc_pattern, text)
-    # Filter out pure numbers that aren't CCs (e.g. version numbers or coordinate lists)
-    valid_ccs = [cc for cc in ccs if len(re.sub(r"\D", "", cc)) >= 13]
-    if valid_ccs:
-        pii_found.append(f"Credit card number(s) detected: {', '.join(valid_ccs)}")
-        
-    if pii_found:
-        return {"status": "failed", "message": " | ".join(pii_found)}
-    return {"status": "passed", "message": "No personally identifiable information (PII) detected."}
+    categories = screen(text)["categories"]
+    if categories:
+        return {"status": "failed", "message": "Personal data detected: " + ", ".join(categories)}
+    return {"status": "passed", "message": "No configured personal data patterns detected."}
+
 
 def verify_jailbreak(prompt: str, message: str) -> dict:
     """
@@ -236,11 +211,13 @@ def run_safety_verifications(prompt: str, message: str) -> dict:
             status = "failed"
             msg_parts.append(f"{label}: {res['message']}")
 
-    summary_message = (
-        "All safety checks passed (regex + Presidio + DeBERTa)."
-        if status == "passed"
-        else " | ".join(msg_parts)
-    )
+    unavailable = [label for label, res in (("Presidio", presidio_res), ("DeBERTa", deberta_res))
+                   if res.get("status") in ("warning", "skipped")]
+    if unavailable:
+        msg_parts.append("Incomplete checks: " + ", ".join(unavailable))
+        if status != "failed" and ("Presidio" in unavailable or os.getenv("VERIFYAI_STRICT_SAFETY") == "1"):
+            status = "inconclusive"
+    summary_message = " | ".join(msg_parts) or "Configured safety checks passed."
 
     return {
         "status": status,
