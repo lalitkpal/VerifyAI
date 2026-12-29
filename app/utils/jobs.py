@@ -32,11 +32,22 @@ def _new_job(job_type: str, payload: dict) -> dict:
     }
 
 
+def expire_jobs():
+    from datetime import timedelta
+    cutoff = (datetime.utcnow() - timedelta(seconds=max(1, int(
+        os.getenv("VERIFYAI_JOB_SECONDS", "86400"))))).isoformat()
+    for key, job in list(_jobs.items()):
+        if job.get("completed_at") and job["completed_at"] < cutoff:
+            _jobs.pop(key, None)
+
+
 async def get_job(job_id: str) -> dict | None:
+    expire_jobs()
     return _jobs.get(job_id)
 
 
 async def list_jobs() -> list[dict]:
+    expire_jobs()
     return sorted(_jobs.values(), key=lambda j: j["created_at"], reverse=True)
 
 
@@ -90,6 +101,7 @@ async def enqueue_batch_job(items: list[dict], model_description: str, checks: l
 
     Falls back to in-process asyncio background task when Redis is unavailable.
     """
+    expire_jobs()
     job = _new_job("batch_verify", {"item_count": len(items)})
     job_id = job["id"]
     _jobs[job_id] = job
@@ -103,7 +115,7 @@ async def enqueue_batch_job(items: list[dict], model_description: str, checks: l
             await pool.enqueue_job(
                 "run_batch_verify",
                 job_id, items, model_description, checks,
-                _job_id=job_id,
+                _job_id=job_id, _expires=max(1, int(os.getenv("VERIFYAI_JOB_SECONDS", "86400"))),
             )
             return job_id
         except Exception:
@@ -124,5 +136,6 @@ async def run_batch_verify(ctx: dict, job_id: str, items: list, model_descriptio
 
 
 class WorkerSettings:
+    keep_result = 0
     functions = [run_batch_verify]
     redis_settings_from_env = True

@@ -193,3 +193,11 @@ def test_cli(data):
     data["steps"][0]["output"] = "test@example.invalid"
     result = runner.invoke(cli, ["security", "-"], input=json.dumps(data))
     assert result.exit_code == 1 and "test@example.invalid" not in result.output
+
+
+def test_session_liveness(api, data):
+    path = start(api, data)
+    assert api.get(path+"/active", headers=auth("agent")).json() == {"active": True}
+    assert api.get(path+"/active", headers=auth("other")).status_code == 403
+    assert api.post(path+"/stop", headers=auth("operator")).is_success
+    assert api.get(path+"/active", headers=auth("agent")).json() == {"active": False}

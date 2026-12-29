@@ -7,7 +7,7 @@ COPY verifyai/ ./verifyai/
 COPY app/agent_service.py ./app/
 COPY app/static/privacy.html app/static/security.html ./app/static/
 COPY app/routers/privacy.py app/routers/security.py app/routers/__init__.py app/routers/trajectory.py ./app/routers/
-COPY app/utils/private_payload.py app/utils/store.py app/utils/benchmark_history.py app/utils/agent_tasks.py app/utils/collector.py ./app/utils/
+COPY app/utils/access.py app/utils/private_payload.py app/utils/store.py app/utils/benchmark_history.py app/utils/agent_tasks.py app/utils/collector.py ./app/utils/
 USER 10001:10001
 EXPOSE 8000
 CMD ["python","-m","uvicorn","app.agent_service:app","--host","0.0.0.0","--port","8000"]

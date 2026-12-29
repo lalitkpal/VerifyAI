@@ -70,10 +70,9 @@ async def delete_rubric(rubric_id: str):
 @router.get("/judge/configs")
 async def list_judge_configs():
     configs = await database.get_judge_configs()
-    # Mask API keys — return only last 4 chars
+    # Return presence only
     for c in configs:
-        key = c.get("api_key", "")
-        c["api_key"] = f"****{key[-4:]}" if len(key) > 4 else ("****" if key else "")
+        c["has_api_key"] = bool(c.pop("api_key", ""))
     return configs
 
 

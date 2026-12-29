@@ -1,4 +1,5 @@
 """SQLite queue for processes sharing a local data volume."""
+import os
 import time
 from uuid import uuid4
 
@@ -13,6 +14,18 @@ def initialize(db):
         claim TEXT, expires REAL, report TEXT, attempts INTEGER DEFAULT 0)""")
 
 
+def expire(db):
+    # Existing queues lack creation timestamps. Start their clock at migration.
+    db.execute("CREATE TABLE IF NOT EXISTS task_age (id TEXT PRIMARY KEY, created REAL)")
+    now = time.time()
+    db.execute("""INSERT INTO task_age(id,created) SELECT id,? FROM tasks
+                  WHERE id NOT IN (SELECT id FROM task_age)""", (now,))
+    cutoff = now - max(1, int(os.getenv("VERIFYAI_TASK_SECONDS", "604800")))
+    db.execute("""DELETE FROM tasks WHERE id IN (SELECT id FROM task_age WHERE created<?)
+                  AND (status!='running' OR expires<?)""", (cutoff, now))
+    db.execute("DELETE FROM task_age WHERE id NOT IN (SELECT id FROM tasks)")
+
+
 def enqueue(suite, request):
     key = uuid4().hex
     with history.connection() as db:
@@ -20,6 +33,7 @@ def enqueue(suite, request):
         db.execute("""INSERT INTO tasks(id,suite,actor,payload,status)
                       VALUES (?,?,?,?,'queued')""",
                    (key, suite, history.principal.get(), seal(request.json())))
+        expire(db)
         history.audit(db, "job.queued", key)
     return key
 
@@ -27,6 +41,7 @@ def enqueue(suite, request):
 def status(key):
     with history.connection() as db:
         initialize(db)
+        expire(db)
         row = db.execute("SELECT id,status,report,attempts FROM tasks WHERE id=?", (key,)).fetchone()
         return dict(row) if row else None
 
@@ -37,6 +52,7 @@ def process_one():
     with history.connection() as db:
         initialize(db)
         db.execute("BEGIN IMMEDIATE")
+        expire(db)
         row = db.execute("""SELECT * FROM tasks WHERE status='queued' OR
                             (status='running' AND expires < ?) ORDER BY rowid LIMIT 1""",
                          (now,)).fetchone()

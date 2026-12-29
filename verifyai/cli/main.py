@@ -564,6 +564,19 @@ def privacy_scan(source, mode):
     sys.exit(int(result["blocked"]))
 
 
+@cli.command("assurance")
+@click.argument("source", type=click.File("r", encoding="utf-8"))
+def assurance(source):
+    """Check a chronological executor recording against its policy."""
+    from verifyai.assurance import Recording, assess
+    try:
+        report = assess(Recording.parse_raw(source.read()))
+    except (ValueError, RecursionError):
+        raise click.UsageError("Invalid assurance recording") from None
+    click.echo(json.dumps(report, indent=2))
+    sys.exit(int(not report["passed"]))
+
+
 def main():
     cli()
 

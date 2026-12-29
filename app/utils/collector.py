@@ -13,7 +13,7 @@ def initialize(db):
     db.execute("""CREATE TABLE IF NOT EXISTS spans (
         trace TEXT, span TEXT, start INTEGER, finish INTEGER, received REAL, attempt TEXT,
         PRIMARY KEY(trace,span))""")
-    db.execute("DELETE FROM spans WHERE received < ?", (time.time()-86400,))
+    db.execute("DELETE FROM spans WHERE received < ?", (time.time()-max(1, int(os.getenv("VERIFYAI_SPAN_SECONDS", "86400"))),))
 
 
 def ingest(payload):

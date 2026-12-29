@@ -63,7 +63,7 @@ async def run_evaluation_suite(req: EvaluationRunRequest):
                 "test_case_name": tc_name,
                 "status": "failed",
                 "run_id": None,
-                "error": str(exc),
+                "error": "Evaluation failed",
             }
 
     tasks = [

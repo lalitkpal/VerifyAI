@@ -207,7 +207,7 @@ async def _export_otlp(payload: dict) -> dict:
                 "trace_id": trace_id,
             }
     except Exception as exc:
-        return {"backend": "otlp", "status": "error", "error": str(exc)}
+        return {"backend": "otlp", "status": "error", "error": type(exc).__name__}
 
 
 # ---------------------------------------------------------------------------
@@ -267,7 +267,7 @@ async def _export_langsmith(payload: dict) -> dict:
                 "project": project,
             }
     except Exception as exc:
-        return {"backend": "langsmith", "status": "error", "error": str(exc)}
+        return {"backend": "langsmith", "status": "error", "error": type(exc).__name__}
 
 
 # ---------------------------------------------------------------------------
@@ -295,7 +295,7 @@ async def _export_webhook(payload: dict) -> dict:
                 "http_status": resp.status_code,
             }
     except Exception as exc:
-        return {"backend": "webhook", "status": "error", "error": str(exc)}
+        return {"backend": "webhook", "status": "error", "error": type(exc).__name__}
 
 
 # ---------------------------------------------------------------------------
@@ -342,7 +342,7 @@ async def export_run_background(run: dict) -> None:
         await export_run(run)
     except Exception as exc:
         import sys
-        print(f"[VerifyAI Export] Background export failed: {exc}", file=sys.stderr)
+        print("[VerifyAI Export] Background export failed", file=sys.stderr)
 
 
 def schedule_export(run: dict) -> None:
