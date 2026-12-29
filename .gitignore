@@ -23,3 +23,8 @@ alembic/versions/*.pyc
 /verifyai-benchmarks.db*
 /agent-data/
 /accounts.json
+
+# Local verification records, journals and privacy exports
+/verifyai.db*
+/privacy-reports/
+*.privacy-key

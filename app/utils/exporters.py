@@ -122,17 +122,17 @@ def _build_export_payload(run: dict) -> dict:
             scores[check_key] = {
                 "status": check_data.get("status"),
                 "score": check_data.get("score"),
-                "message": check_data.get("message", "")[:200],
+                "message": "",
             }
 
     return {
         "run_id": run.get("id"),
         "timestamp": run.get("timestamp", datetime.utcnow().isoformat()),
-        "source": run.get("source", ""),
+        "source": "private",
         "status": run.get("status", ""),
-        "prompt": run.get("prompt", "")[:1000],
-        "response": run.get("message", "")[:1000],
-        "expected_output": (run.get("expected_output") or "")[:500],
+        "prompt": "",
+        "response": "",
+        "expected_output": "",
         "summary": run.get("summary", {}),
         "scores": scores,
         "metadata": {

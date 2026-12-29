@@ -4,6 +4,40 @@ VerifyAI checks what an agent did and what it returned. Validate a tool sequence
 
 For SDK event recording, OTLP ingestion, mock tools, approval checks, reliability statistics and tenant deployments, see the [agent service guide](AGENT_SERVICE.md).
 
+## Privacy assurance · Phases 11–16
+
+Use the [privacy guide](README.txt) and [synthetic DPDP/GDPR case](examples/privacy.json) to test processing controls, consent withdrawal and downstream rights. The reports separate observed results from attestations and legal review. A successful technical gate does not establish legal compliance.
+
+```bash
+python -m pip install -e .
+python -m verifyai.cli.main privacy assess examples/privacy.json
+python -m verifyai.cli.main privacy assess examples/privacy.json --format xlsx --output readiness.xlsx
+python -m verifyai.cli.main privacy scan --mode redact sample.txt
+```
+
+For `privacy assess`, exit codes are 0 for a passed technical gate, 1 for failed controls, 2 for invalid input and 3 for incomplete testing. Use independent evidence with [verify_stores](verifyai/privacy.py) to test actual systems. The sample uses fictional records and exercises both successful processing and a blocked attempt.
+
+| Area | What to test |
+|---|---|
+| Personal information | Indian and international patterns, Unicode digits, redaction, masking and keyed pseudonyms |
+| Scope | DPDP and GDPR control references, applicability prompts, effective dates, evidence gaps and manual decisions |
+| Individual rights | Consent changes, access, correction, deletion, grievance and jurisdiction-specific rights |
+| Agent actions | Memory ownership, RAG access, delegated agents, tool arguments and purpose limits |
+| Data movement | Recipient inventory, approved regions, cross-border evidence, retention and training permissions |
+| Governance | Breach exercises, impact assessment references and JSON, CSV, HTML, PDF and XLSX exports |
+
+Start the [authenticated agent service](AGENT_SERVICE.md) and visit the [Privacy Center](http://127.0.0.1:8080/privacy). Operator and auditor accounts can upload a case, filter controls and optionally save a report. Viewers can read saved reports within their tenant. Use pseudonymous labels. Processing data submitted to the privacy API remains sensitive even when reports omit raw text.
+
+For live enforcement, add the sample policy to `profile.privacy`, provide the observed flow in `action.privacy`, and publish consent events to `POST /api/privacy/consent`. The executor must supply trusted inputs and honor gateway denials. The offline case cannot modify live consent.
+
+### Upgrade and data handling
+
+Back up any required local `verifyai.db` before updating. The database is now ignored and removed from version control. Prior commits and existing records remain subject to review. The legacy verification pipeline defaults to metadata-only history. MLOps exports omit prompt and response content. Missing Presidio produces an inconclusive safety check. Install the English model before running the safety suite.
+
+Use `VERIFYAI_HISTORY_MODE=zero` to skip legacy verification history and automatic exports. This setting does not disable explicit saves, telemetry, consent records or audit logs. Model prompts default to pattern-based blocking through `VERIFYAI_MODEL_PRIVACY`. Detection is heuristic and misses some personal data. Set `VERIFYAI_PAYLOAD_KEY_FILE` to a shared Fernet key for distributed workers before accepting jobs. See [README.txt](README.txt) for storage boundaries and configuration.
+
+The privacy packs use the [DPDP Act](https://www.indiacode.nic.in/bitstream/123456789/22037/1/a2023-22.pdf), [commencement notification](https://egazette.gov.in/WriteReadData/2025/267647.pdf), [DPDP Rules](https://upload.indiacode.nic.in/showfile?actid=AC_CEN_45_0_00003_2023-22_1763464807080&filename=dpdprules2025.pdf&type=rule) and [GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng). The DPDP date applies to the main processing tranche. Other regimes are applicability suggestions for human review.
+
 ## Agent security and runtime controls
 
 See [README.txt](README.txt) for the security center, MCP inventory, gateway integration, review workflow, governance exports and PostgreSQL deployment. The authenticated service hosts the security center at [localhost:8080/security](http://127.0.0.1:8080/security). The local dashboard runs separately.
@@ -337,6 +371,7 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 export GEMINI_API_KEY="..."
 
 # Optional: ARQ job queue (defaults to in-process asyncio without Redis)
+# Raw Redis dispatch additionally requires VERIFYAI_ALLOW_RAW_REDIS=1
 export REDIS_URL="redis://localhost:6379"
 ```
 
@@ -355,6 +390,12 @@ uvicorn app.main:app --reload
 
 | Method | Endpoint | Description |
 |---|---|---|
+| `GET` | `/api/privacy/frameworks` | Agent service control packs |
+| `POST` | `/api/privacy/scope` | Recommend frameworks for confirmation |
+| `POST` | `/api/privacy/assess?save=false&fmt=json` | Run privacy checks and render evidence |
+| `POST` | `/api/privacy/consent` | Publish an operator-verified consent update |
+| `GET` | `/api/privacy/reports` | List recent saved tenant reports |
+| `GET` | `/api/privacy/reports/{id}` | Download a saved assessment |
 | `POST` | `/api/trajectory/history?suite=tickets` | Evaluate and save the same request body as the benchmark endpoint |
 | `GET` | `/api/trajectory/history?limit=50&offset=0` | List saved summaries, newest first |
 | `GET` | `/api/trajectory/history/{id}?baseline={other_id}` | Inspect traces and optionally compare with a compatible report |

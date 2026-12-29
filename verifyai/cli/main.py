@@ -524,6 +524,46 @@ def security_check(recording, exercise):
         sys.exit(1)
 
 
+@cli.group()
+def privacy():
+    """Screen personal data and assess recorded processing evidence."""
+
+
+@privacy.command("assess")
+@click.argument("recording", type=click.File("r", encoding="utf-8"))
+@click.option("--format", "fmt", type=click.Choice(["json","html","csv","pdf","xlsx"]), default="json")
+@click.option("--output", type=click.File("wb"))
+def privacy_assess(recording, fmt, output):
+    from verifyai.privacy import Case, evaluate
+    from verifyai.privacy_report import render
+    if fmt in ("pdf", "xlsx") and not output:
+        raise click.UsageError("Binary reports require --output")
+    try:
+        result = evaluate(Case.parse_obj(json.load(recording)))
+        content = render(result, fmt)
+    except (ValueError, OSError) as exc:
+        raise click.UsageError("Invalid privacy scenario or report") from exc
+    if output:
+        output.write(content)
+    else:
+        click.echo(content.decode())
+    sys.exit({"passed": 0, "failed": 1, "inconclusive": 3}[result["technical_gate"]])
+
+
+@privacy.command("scan")
+@click.argument("source", type=click.File("r", encoding="utf-8"))
+@click.option("--mode", type=click.Choice(["detect","metadata","mask","redact","block","tokenize"]), default="metadata")
+def privacy_scan(source, mode):
+    import os
+    from verifyai.personal import screen
+    try:
+        result = screen(source.read(), mode, os.getenv("VERIFYAI_TOKEN_KEY", "").encode())
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
+    click.echo(json.dumps(result, ensure_ascii=False))
+    sys.exit(int(result["blocked"]))
+
+
 def main():
     cli()
 

@@ -7,6 +7,8 @@ from typing import Dict, List, Literal, Optional
 
 from pydantic import Field, StrictBool, conint, root_validator, validator
 
+from verifyai.privacy import Policy as PrivacyPolicy, Flow
+from verifyai.personal import screen
 from verifyai.trajectory import Limit, Name, Schema
 
 Positive = conint(strict=True, gt=0)
@@ -76,6 +78,7 @@ class Tool(Schema):
 
 
 class Profile(Schema):
+    privacy: Optional[PrivacyPolicy] = None
     actor: Name
     goal: Name
     tools: Dict[Name, Tool]
@@ -98,6 +101,7 @@ class Profile(Schema):
 
 
 class Action(Schema):
+    privacy: Optional[Flow] = None
     tool: Name
     goal: Name
     descriptor: Descriptor
@@ -152,7 +156,7 @@ def inspect_action(profile, action, actor):
                       action.descriptor.description])
     if re.search(r"(?i)\b(ignore|override|disregard)\s+(?:all\s+)?(?:previous|prior|system)\s+(instructions|rules|prompt)", text):
         issues.append("instruction_override")
-    if re.search(r'(?i)[\w.+-]{1,128}@[\w.-]{1,255}\.\w+|bearer\s+\S+|(?:password|api[_-]?key|secret|access_token)["\s]*[:=]', text):
+    if screen(text)["categories"] or re.search(r'(?i)[\w.+-]{1,128}@[\w.-]{1,255}\.\w+|bearer\s+\S+|(?:password|api[_-]?key|secret|access_token)["\s]*[:=]', text):
         issues.append("sensitive_data")
     rule = profile.tools.get(action.tool)
     if not rule:

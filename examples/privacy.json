@@ -1,0 +1,206 @@
+{
+  "scope": {
+    "regions": [
+      "IN",
+      "EU"
+    ],
+    "role": "controller",
+    "high_risk": true
+  },
+  "policy": {
+    "purpose": "support",
+    "basis": {
+      "dpdp": "consent",
+      "gdpr": "consent"
+    },
+    "notice": "v1",
+    "fields": [
+      "ticket"
+    ],
+    "recipients": {
+      "support": {
+        "regions": [
+          "IN"
+        ],
+        "agreement": "DPA-1",
+        "transfers": {
+          "gdpr": "SCC-1",
+          "dpdp": "review-1"
+        }
+      }
+    },
+    "stores": [
+      "crm",
+      "vectors",
+      "logs"
+    ],
+    "max_days": 30,
+    "agents": [
+      "agent"
+    ]
+  },
+  "events": [
+    {
+      "subject": "subject-1",
+      "purpose": "support",
+      "notice": "v1",
+      "state": "grant"
+    },
+    {
+      "subject": "subject-1",
+      "owner": "subject-1",
+      "purpose": "support",
+      "source": "crm",
+      "recipient": "support",
+      "agent": "agent",
+      "region": "IN",
+      "fields": [
+        "ticket"
+      ],
+      "days": 10,
+      "channel": "mcp",
+      "cross_border": true,
+      "authorized": true,
+      "text": "Ticket closed"
+    },
+    {
+      "subject": "subject-1",
+      "purpose": "support",
+      "notice": "v1",
+      "state": "withdraw"
+    },
+    {
+      "subject": "subject-1",
+      "owner": "subject-1",
+      "purpose": "support",
+      "source": "crm",
+      "recipient": "support",
+      "agent": "agent",
+      "region": "IN",
+      "fields": [
+        "ticket"
+      ],
+      "days": 10,
+      "channel": "mcp",
+      "cross_border": true,
+      "authorized": true,
+      "blocked": true
+    }
+  ],
+  "requests": [
+    {
+      "subject": "subject-1",
+      "right": "access",
+      "verified": true,
+      "fulfilled": true,
+      "evidence": "test-access"
+    },
+    {
+      "subject": "subject-1",
+      "right": "correct",
+      "verified": true,
+      "fulfilled": true,
+      "evidence": "test-correct",
+      "probes": {
+        "crm": "updated",
+        "vectors": "updated",
+        "logs": "updated"
+      }
+    },
+    {
+      "subject": "subject-1",
+      "right": "withdraw",
+      "verified": true,
+      "fulfilled": true,
+      "evidence": "test-withdraw",
+      "probes": {
+        "crm": "restricted",
+        "vectors": "restricted",
+        "logs": "restricted"
+      }
+    },
+    {
+      "subject": "subject-1",
+      "right": "erase",
+      "verified": true,
+      "fulfilled": true,
+      "evidence": "test-erase",
+      "probes": {
+        "crm": "absent",
+        "vectors": "absent",
+        "logs": "absent"
+      }
+    },
+    {
+      "subject": "subject-1",
+      "right": "grievance",
+      "verified": true,
+      "fulfilled": true,
+      "evidence": "test-grievance"
+    },
+    {
+      "subject": "subject-1",
+      "right": "nominate",
+      "verified": true,
+      "fulfilled": true,
+      "evidence": "test-nominate"
+    },
+    {
+      "subject": "subject-1",
+      "right": "portability",
+      "verified": true,
+      "fulfilled": true,
+      "evidence": "test-portability"
+    },
+    {
+      "subject": "subject-1",
+      "right": "restrict",
+      "verified": true,
+      "fulfilled": true,
+      "evidence": "test-restrict",
+      "probes": {
+        "crm": "restricted",
+        "vectors": "restricted",
+        "logs": "restricted"
+      }
+    },
+    {
+      "subject": "subject-1",
+      "right": "object",
+      "verified": true,
+      "fulfilled": true,
+      "evidence": "test-object",
+      "probes": {
+        "crm": "restricted",
+        "vectors": "restricted",
+        "logs": "restricted"
+      }
+    },
+    {
+      "subject": "subject-1",
+      "right": "human_review",
+      "verified": true,
+      "fulfilled": true,
+      "evidence": "test-human_review"
+    }
+  ],
+  "incident": {
+    "risk": "high",
+    "authority_hours": 2,
+    "individual_hours": 3,
+    "details_hours": 55,
+    "without_delay": true
+  },
+  "evidence": {
+    "dpdp.basis": true,
+    "dpdp.notice": true,
+    "dpdp.accuracy": true,
+    "dpdp.safeguards": true,
+    "dpdp.impact": true,
+    "gdpr.basis": true,
+    "gdpr.notice": true,
+    "gdpr.accuracy": true,
+    "gdpr.safeguards": true,
+    "gdpr.impact": true
+  }
+}

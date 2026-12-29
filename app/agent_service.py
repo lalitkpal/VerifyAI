@@ -7,6 +7,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, FileResponse
+from app.routers.privacy import router as privacy_router
 from app.routers.security import router as security_router
 from app.utils.store import setting
 from pydantic import ValidationError, constr
@@ -45,6 +46,13 @@ def database(tenant):
 app = FastAPI(title="VerifyAI Agent Service", redirect_slashes=False)
 app.include_router(router, prefix="/api")
 app.include_router(security_router)
+app.include_router(privacy_router)
+
+
+@app.get("/privacy", include_in_schema=False)
+def privacy_center():
+    return FileResponse(Path(__file__).parent / "static" / "privacy.html",
+                        headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
 
 
 @app.get("/security", include_in_schema=False)
@@ -77,7 +85,7 @@ def authenticate(token):
 @app.middleware("http")
 async def authorize(request: Request, call_next):
     path = request.scope["path"].rstrip("/")
-    if path == "/security" and request.method == "GET":
+    if path in ("/security", "/privacy") and request.method == "GET":
         return await call_next(request)
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     account = authenticate(token)
@@ -89,6 +97,8 @@ async def authorize(request: Request, call_next):
                    and path.endswith("/authorize"))
     elif path == "/v1/traces":
         allowed = account.role in ("collector", "operator")
+    elif path in ("/api/privacy/assess", "/api/privacy/scope"):
+        allowed = account.role in ("operator", "auditor")
     elif path == "/api/audit":
         allowed = account.role == "auditor"
     elif path.startswith("/api/security/") and account.role == "auditor":

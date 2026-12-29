@@ -1,3 +1,4 @@
+from verifyai.personal import outgoing
 import os
 import httpx
 from typing import Optional
@@ -12,6 +13,7 @@ async def execute_llm_prompt(
     """
     Asynchronously queries the selected LLM provider.
     """
+    prompt = outgoing(prompt)
     provider = provider.lower().strip()
     
     async with httpx.AsyncClient(timeout=60.0) as client:

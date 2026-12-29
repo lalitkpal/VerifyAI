@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import conint
 
+from app.routers.privacy import privacy_gate, initialize as init_privacy
 from app.utils import benchmark_history as store
 from app.utils import agent_tasks, collector
 from verifyai.security import (Action, Assessment, Descriptor, Profile, Severity, assess,
@@ -96,7 +97,7 @@ def authorize(key: str, action: Action, request: Request, approval: str = ""):
         profile = Profile.parse_raw(row["policy"])
         state = json.loads(row["state"])
         rule = profile.tools.get(action.tool)
-        codes = inspect_action(profile, action, actor)
+        codes = inspect_action(profile, action, actor) + privacy_gate(db, profile, action)
         count = state["counts"].get(action.tool, 0)
         index = state["calls"]
         if state["stopped"]:
@@ -259,6 +260,8 @@ def purge(request: Request, days: conint(ge=1, le=36500)):
     require(request, "operator")
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     with transaction() as db:
+        init_privacy(db)
+        privacy_count = db.execute("DELETE FROM privacy_reports WHERE created<?", (cutoff.isoformat(),)).rowcount
         agent_tasks.initialize(db)
         collector.initialize(db)
         removed = db.execute("DELETE FROM benchmarks WHERE created<?", (cutoff.isoformat(),)).rowcount
@@ -268,4 +271,4 @@ def purge(request: Request, days: conint(ge=1, le=36500)):
             if row["started"] + Profile.parse_raw(row["policy"]).seconds < cutoff.timestamp():
                 db.execute("DELETE FROM sessions WHERE id=?", (row["id"],))
         store.audit(db, "retention.applied", str(days))
-    return dict(reports=removed, events=events)
+    return dict(reports=removed, events=events, privacy_reports=privacy_count)

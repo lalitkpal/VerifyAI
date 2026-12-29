@@ -14,3 +14,6 @@
 !app/static/security.html
 !app/routers/security.py
 !app/utils/store.py
+!app/static/privacy.html
+!app/routers/privacy.py
+!app/utils/private_payload.py

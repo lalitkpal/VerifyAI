@@ -3,6 +3,7 @@ import time
 from uuid import uuid4
 
 from app.utils import benchmark_history as history
+from app.utils.private_payload import seal, unseal
 from verifyai.benchmark import Benchmark, benchmark
 
 
@@ -18,7 +19,7 @@ def enqueue(suite, request):
         initialize(db)
         db.execute("""INSERT INTO tasks(id,suite,actor,payload,status)
                       VALUES (?,?,?,?,'queued')""",
-                   (key, suite, history.principal.get(), request.json()))
+                   (key, suite, history.principal.get(), seal(request.json())))
         history.audit(db, "job.queued", key)
     return key
 
@@ -48,7 +49,7 @@ def process_one():
     try:
         if row["attempts"] >= 3:
             raise ValueError("Lease retry limit exceeded")
-        request = Benchmark.parse_raw(row["payload"])
+        request = Benchmark.parse_raw(unseal(row["payload"]))
         history.save(row["suite"], benchmark(request), request, job=(key, claim))
     except Exception:
         with history.connection() as db:

@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, File, Form, UploadFile
 
+from verifyai.personal import history_mode, screen
 from app.schemas import BatchVerifyRequest, VerifyRequest
 from app.utils import database
 from app.utils.file_parser import parse_csv_data, parse_excel_data
@@ -49,6 +50,9 @@ async def _run_pipeline(req: VerifyRequest) -> dict:
     prompt = req.prompt
     message = req.message
     expected = req.expected_output or ""
+    if history_mode() == "block" and any(screen(v or "", "block")["blocked"]
+                                         for v in (source, prompt, message, expected)):
+        raise HTTPException(422, "Personal data detected before verification")
     checks = req.checks  # None means run all
 
     results: dict = {}
@@ -131,12 +135,8 @@ async def _run_pipeline(req: VerifyRequest) -> dict:
 
     # Auto-export to configured MLOps backends (non-blocking)
     from app.utils.exporters import schedule_export
-    schedule_export({
-        **response_payload,
-        "prompt": prompt,
-        "message": message,
-        "expected_output": expected,
-    })
+    if history_mode() != "zero":
+        schedule_export(response_payload)
 
     return response_payload
 
