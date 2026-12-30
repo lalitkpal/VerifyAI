@@ -3,16 +3,20 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, MultiFernet
 
 from app.utils import benchmark_history as history
 from app.utils.store import setting
 
 
+def keyring(keys):
+    return MultiFernet([Fernet(k.strip().encode()) for k in keys.split(",")])
+
+
 def cipher():
     key = setting("VERIFYAI_PAYLOAD_KEY")
     if key:
-        return Fernet(key.encode())
+        return keyring(key)
     path = Path(history.tenant_db.get()).with_suffix(".privacy-key")
     if not path.exists():
         # Publish only a complete key, including with concurrent API processes.

@@ -3,12 +3,12 @@ import json
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, HTTPException, File, Form, UploadFile
 
 from verifyai.personal import history_mode, screen
 from app.schemas import BatchVerifyRequest, VerifyRequest
 from app.utils import database
-from app.utils.file_parser import parse_csv_data, parse_excel_data
+from app.utils.file_parser import parse_upload
 from app.pipeline.checks import (
     run_code_check,
     run_fluency_check,
@@ -201,15 +201,11 @@ async def verify_upload(
         except Exception:
             checks_list = [c.strip() for c in checks.split(",") if c.strip()]
 
-    content = await file.read()
-    name = (file.filename or "").lower()
-
-    if name.endswith(".csv"):
-        items = parse_csv_data(content.decode("utf-8", errors="ignore"))
-    elif name.endswith((".xlsx", ".xls")):
-        items = parse_excel_data(content)
-    else:
-        return {"error": "Unsupported file format. Please upload .csv, .xlsx, or .xls."}
+    content = await file.read(4 * 1024**2 + 1)
+    try:
+        items = await asyncio.to_thread(parse_upload, file.filename or "", content)
+    except Exception:
+        raise HTTPException(422, "Invalid or oversized CSV/XLSX file") from None
 
     if not items:
         return {"error": "No valid test cases parsed from the file. Check column headers."}

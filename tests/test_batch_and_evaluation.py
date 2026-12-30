@@ -26,40 +26,16 @@ def test_csv_parser_semantic_headers():
     assert res[0]["message"] == "Google won"
     assert res[0]["expected_output"] == "Google won"
 
-def test_excel_parser_mock():
-    # Since openpyxl loads workbook from bytes, we can mock load_workbook
-    # to avoid binary file complexity in unit tests.
-    with patch("openpyxl.load_workbook") as mock_load:
-        mock_wb = mock_load.return_value
-        mock_sheet = mock_wb.active
-        
-        # Mock sheet dimensions and row returns
-        mock_sheet.max_row = 2
-        mock_sheet.max_column = 3
-        
-        # Row 1 headers
-        class MockCell:
-            def __init__(self, value):
-                self.value = value
-        
-        mock_sheet.__getitem__.side_effect = lambda key: [MockCell("prompt"), MockCell("message"), MockCell("expected_output")]
-        
-        # Row 2 values
-        # mock_sheet.cell(row=2, column=c).value
-        def cell_mock(row, column):
-            if row == 2:
-                if column == 1: return MockCell("What color?")
-                if column == 2: return MockCell("Blue")
-                if column == 3: return MockCell("Blue")
-            return MockCell(None)
-            
-        mock_sheet.cell = cell_mock
-        
-        res = parse_excel_data(b"dummy")
-        assert len(res) == 1
-        assert res[0]["prompt"] == "What color?"
-        assert res[0]["message"] == "Blue"
-        assert res[0]["expected_output"] == "Blue"
+def test_excel_parser():
+    import openpyxl
+    book = openpyxl.Workbook()
+    book.active.append(["prompt", "message", "expected_output"])
+    book.active.append(["What color?", "Blue", "Blue"])
+    stream = io.BytesIO()
+    book.save(stream)
+    assert parse_excel_data(stream.getvalue()) == [
+        {"prompt": "What color?", "message": "Blue", "expected_output": "Blue"}]
+
 
 @pytest.mark.asyncio
 async def test_database_crud_operations():
@@ -163,3 +139,16 @@ async def test_api_evaluations_run():
     # Cleanup
     await database.delete_test_case(tc_id)
     await database.delete_model_endpoint(m_id)
+
+
+def test_upload_request_guard(monkeypatch):
+    monkeypatch.delenv("VERIFYAI_ACCOUNTS", raising=False)
+    monkeypatch.delenv("VERIFYAI_LEGACY_TENANT", raising=False)
+    assert client.get("/", headers={"Host": "outside.invalid"}).status_code == 401
+    url = "/api/verify/upload"
+    assert client.post(url, files={"file": ("bad.xlsx", b"dummy")}).status_code == 422
+    with patch("app.routers.verify._run_pipeline", new_callable=AsyncMock) as pipeline:
+        pipeline.return_value = {"status": "passed"}
+        result = client.post(url, files={"file": ("good.csv", b"prompt,message\na,b")})
+        assert result.json()["passed_runs"] == 1
+        assert pipeline.await_count == 1

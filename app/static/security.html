@@ -22,7 +22,14 @@ th{font-weight:600;background:#f7f9fb;color:#485c72}td button{font-size:13px;pad
 <main><h1>Security center</h1>
 <form id="access"><label for="token">Service token</label><input id="token" type="password" autocomplete="off" required><button class="primary">Connect</button></form>
 <p id="message" role="status">Use a viewer, operator or auditor account. The token stays in this tab’s memory.</p>
-<div id="board" hidden><div id="cards"></div><nav id="nav"></nav><div id="content"></div></div>
+<div id="board" hidden><div id="cards"></div><nav id="nav"></nav><div id="content"></div>
+<section hidden id="assurance">
+<h2>Check a multi-agent recording</h2>
+<p>Choose a JSON recording for this tenant. Use pseudonymous identifiers. Only a result digest and the outcome enter the audit log.</p>
+<input type="file" accept=".json" id="recording" aria-label="Recording">
+<button id="check" class="primary">Check recording</button>
+<pre id="result" role="status"></pre>
+</section></div>
 </main>
 <script>
 const $=id=>document.getElementById(id)
@@ -60,7 +67,8 @@ function render(){
  for(const [label,n] of [['Active sessions',sessions.filter(active).length],['Authorized calls',events.filter(e=>e.outcome==='allow').length],['Awaiting review',pending.length],['Open incidents',incidents.filter(e=>!e.resolved).length]]){
   const card=add($('cards'),'article');add(card,'small',label);add(card,'strong',n)
  }
- for(const name of ['Activity','Sessions','Tools','Reviews','Incidents','Trends',...(audit?['Evidence']:[])]){
+ $('assurance').hidden=tab!=='Assurance'
+ for(const name of [...(role==='operator'?['Assurance']:[]),'Activity','Sessions','Tools','Reviews','Incidents','Trends',...(audit?['Evidence']:[])]){
   button($('nav'),name,()=>{tab=name;render()},tab===name?'active':'')
  }
  if(tab==='Sessions')table('Agent inventory',['Agent / goal','Session','State','Calls','Tokens','Cost (µUSD)','Control'],sessions.map(s=>[s.actor+' · '+s.goal,s.id,s.stopped?'Stopped':active(s)?'Active':'Expired',s.calls,s.tokens,s.cost,c=>{
@@ -106,7 +114,26 @@ async function refresh(){
  }catch(e){if(generation!==epoch)return;disconnect();$('message').textContent=e.message;return}
  timer=setTimeout(()=>{if(tab!=='Evidence')refresh();else timer=setTimeout(refresh,60000)},10000)
 }
-function disconnect(){epoch++;clearTimeout(timer);token='';data=null;tab='Activity';$('board').hidden=$('logout').hidden=true;$('access').hidden=false;$('content').replaceChildren();$('cards').replaceChildren();$('live').textContent='';$('message').textContent='Disconnected.'}
+$('check').onclick=async()=>{
+ const file=$('recording').files[0], current=token
+ const result=$('result')
+ if(!file||file.size>4194304){result.textContent='Choose a JSON file up to 4 MiB.';return}
+ $('check').disabled=true
+ try{
+  const body=await file.text()
+  if(current!==token)return
+  const r=await fetch('/api/security/assurance',{method:'POST',body,
+    headers:{Authorization:'Bearer '+current,'Content-Type':'application/json'}})
+  if(!r.ok)throw Error()
+  const report=await r.json()
+  if(current!==token)return
+  result.textContent=[(report.passed?'Passed':'Failed')+' · '+report.calls+' calls · '+report.tokens+' tokens',
+    ...report.edges.map(([a,b])=>'Step '+(a+1)+' → '+(b+1)),
+    ...report.findings.map(f=>'Step '+(f.step+1)+' · '+f.code)].join('\n')
+ }catch{if(current===token)result.textContent='Check recording format and tenant access.'}
+ finally{$('check').disabled=false}
+}
+function disconnect(){$('recording').value='';$('result').textContent='';epoch++;clearTimeout(timer);token='';data=null;tab='Activity';$('board').hidden=$('logout').hidden=true;$('access').hidden=false;$('content').replaceChildren();$('cards').replaceChildren();$('live').textContent='';$('message').textContent='Disconnected.'}
 $('logout').onclick=disconnect
 $('access').onsubmit=e=>{e.preventDefault();token=$('token').value.trim();$('token').value='';refresh()}
 </script></body></html>

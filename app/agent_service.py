@@ -1,6 +1,4 @@
 """Isolated agent API. No legacy dashboard, model credentials or shared history."""
-import hashlib
-import json
 import os
 import time
 from pathlib import Path
@@ -9,8 +7,8 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, FileResponse
 from app.routers.privacy import router as privacy_router
 from app.routers.security import router as security_router
-from app.utils.store import setting
-from pydantic import ValidationError, constr
+from app.utils.access import accounts, authenticate, RequestGuard
+from pydantic import ValidationError
 
 from app.routers.trajectory import load_report, router
 from app.utils import agent_tasks, collector
@@ -19,22 +17,9 @@ from verifyai.benchmark import Benchmark, BenchmarkPolicy, benchmark
 from verifyai.trajectory import Name, Schema
 
 
-class Account(Schema):
-    actor: Name
-    tenant: constr(strict=True, regex=r"^[a-z0-9][a-z0-9_-]{0,62}\Z")
-    role: constr(regex=r"^(viewer|operator|auditor|collector|agent)\Z")
-
-
 class Capture(Schema):
     policy: BenchmarkPolicy
     run: dict
-
-
-def accounts():
-    records = json.loads(Path(os.environ["VERIFYAI_ACCOUNTS"]).read_text())
-    if not records:
-        raise ValueError("Configure at least one account")
-    return {digest: Account(**item) for digest, item in records.items()}
 
 
 def database(tenant):
@@ -44,6 +29,7 @@ def database(tenant):
 
 
 app = FastAPI(title="VerifyAI Agent Service", redirect_slashes=False)
+app.add_middleware(RequestGuard)
 app.include_router(router, prefix="/api")
 app.include_router(security_router)
 app.include_router(privacy_router)
@@ -61,27 +47,6 @@ def center():
                         headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
 
 
-def authenticate(token):
-    if not token:
-        return None
-    registry = accounts()
-    local = registry.get(hashlib.sha256(token.encode()).hexdigest())
-    if local:
-        return local
-    issuer = setting("VERIFYAI_OIDC_ISSUER")
-    audience = setting("VERIFYAI_OIDC_AUDIENCE")
-    key = setting("VERIFYAI_OIDC_PUBLIC_KEY")
-    if issuer and audience and key:
-        import jwt
-        try:
-            claims = jwt.decode(token, key, algorithms=["RS256"], issuer=issuer,
-                                audience=audience, options={"require": ["sub", "exp", "iat"]})
-        except jwt.InvalidTokenError:
-            return None
-        return registry.get("oidc:" + claims["sub"])
-    return None
-
-
 @app.middleware("http")
 async def authorize(request: Request, call_next):
     path = request.scope["path"].rstrip("/")
@@ -93,8 +58,9 @@ async def authorize(request: Request, call_next):
         return JSONResponse({"detail": "Authentication required"}, 401,
                             headers={"WWW-Authenticate": "Bearer"})
     if account.role == "agent":
-        allowed = (request.method == "POST" and path.startswith("/api/security/sessions/")
-                   and path.endswith("/authorize"))
+        allowed = path.startswith("/api/security/sessions/") and (
+            (request.method == "POST" and path.endswith("/authorize")) or
+            (request.method == "GET" and path.endswith("/active")))
     elif path == "/v1/traces":
         allowed = account.role in ("collector", "operator")
     elif path in ("/api/privacy/assess", "/api/privacy/scope"):

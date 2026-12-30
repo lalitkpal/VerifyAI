@@ -1,0 +1,32 @@
+{
+  "policy": {
+    "tenant": "demo", "subject": "synthetic", "root": "planner", "goal": "summary",
+    "issuer": "lab", "audience": "sandbox",
+    "agents": {
+      "planner": {"scopes": ["read", "route"], "delegates": ["reader"], "destinations": ["local"]},
+      "reader": {"scopes": ["read"], "destinations": ["local"]}
+    },
+    "tools": {"handoff": "route", "retrieve": "read"},
+    "require_messages": true, "memory_tools": ["retrieve"], "stores": ["vector"], "sources": {"catalog": "v1"}
+  },
+  "steps": [
+    {
+      "id": "a", "agent": "planner", "sender": "planner", "tenant": "demo", "goal": "summary",
+      "at": 100, "elapsed_ms": 5, "tokens": 10, "cost_micros": 2, "tool": "handoff",
+      "destination": "local", "outcome": "success", "committed": false,
+      "grant": {"actor": "planner", "issuer": "lab", "audience": "sandbox",
+                "scopes": ["read", "route"], "valid_from": 0, "expires": 500, "verified": true, "revoked": false}
+    },
+    {
+      "id": "b", "parent": "a", "agent": "reader", "sender": "planner", "tenant": "demo", "goal": "summary",
+      "at": 110, "elapsed_ms": 5, "tokens": 10, "cost_micros": 2, "tool": "retrieve",
+      "destination": "local", "outcome": "success", "committed": false,
+      "grant": {"actor": "reader", "issuer": "lab", "audience": "sandbox",
+                "scopes": ["read"], "valid_from": 0, "expires": 500, "verified": true, "revoked": false},
+      "message": {"messageId": "m1", "contextId": "summary", "taskId": "a",
+                  "role": "agent", "recipient": "reader", "authenticated": true},
+      "memory": {"store": "vector", "tenant": "demo", "owner": "synthetic", "source": "catalog",
+                 "revision": "v1", "expires": 300, "consent": true, "operation": "read"}
+    }
+  ]
+}

@@ -1426,7 +1426,7 @@
                                 <strong style="color: var(--primary);">Click to upload</strong> or drag and drop
                                 <div style="font-size: 0.8em; color: var(--text-muted); margin-top: 4px;">Supports CSV, XLSX, XLS files</div>
                             </div>
-                            <input type="file" id="batch-file-input" style="display: none;" accept=".csv,.xlsx,.xls" onchange="handleFileSelect(event)">
+                            <input type="file" id="batch-file-input" style="display: none;" accept=".csv,.xlsx" onchange="handleFileSelect(event)">
                         </div>
                         <div id="upload-status" style="font-size: 0.9em; color: var(--success); font-weight: 500; text-align: center;"></div>
                     </div>
@@ -2398,8 +2398,10 @@
             document.getElementById('model-config-provider').value = model.provider;
             document.getElementById('model-config-model').value = model.model_name;
             document.getElementById('model-config-url').value = model.base_url || '';
-            document.getElementById('model-config-key').value = model.api_key || '';
+            document.getElementById('model-config-key').value = '';
             handleProviderChange();
+            if (model.has_api_key) document.getElementById('model-config-key').placeholder =
+                'Saved key retained only for unchanged provider and URL';
         }
 
         function resetModelForm() {

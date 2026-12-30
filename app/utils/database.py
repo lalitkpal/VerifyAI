@@ -2,7 +2,6 @@ import os
 from verifyai.personal import history_mode, sanitize
 import json
 import uuid
-import base64
 from datetime import datetime
 from databases import Database
 import sqlalchemy
@@ -11,42 +10,40 @@ from cryptography.fernet import Fernet
 # ---------------------------------------------------------------------------
 # API Key Encryption
 # ---------------------------------------------------------------------------
-# The encryption key is read from the VERIFYAI_SECRET_KEY environment variable.
-# If not set, a temporary key is generated. Configure the variable to
-# persist it. Keys stored in the DB are Fernet-encrypted; plaintext keys
-# never leave this module.
+from app.utils.private_payload import keyring
+from app.utils.store import setting
 
-def _get_fernet() -> Fernet:
-    raw = os.environ.get("VERIFYAI_SECRET_KEY", "")
-    if raw:
-        # Accept both raw 32-byte keys (base64-encoded) and pre-generated Fernet keys
-        key = raw.encode() if isinstance(raw, str) else raw
-    else:
-        key = Fernet.generate_key()
-        print("[VerifyAI] Temporary encryption key in use. Configure VERIFYAI_SECRET_KEY for persistence.")
-    return Fernet(key)
+_ephemeral = Fernet.generate_key().decode()
 
-_fernet = _get_fernet()
+
+def _get_fernet():
+    return keyring(setting("VERIFYAI_SECRET_KEY") or _ephemeral)
 
 
 def encrypt_api_key(plaintext: str) -> str:
-    """Encrypt a plaintext API key for storage. Returns empty string for empty input."""
-    if not plaintext:
-        return ""
-    return _fernet.encrypt(plaintext.encode()).decode()
+    return _get_fernet().encrypt(plaintext.encode()).decode() if plaintext else ""
 
 
 def decrypt_api_key(ciphertext: str) -> str:
-    """Decrypt a stored API key. Returns empty string for empty input.
-    Falls back to returning the value as-is if it was stored unencrypted (migration path).
-    """
-    if not ciphertext:
-        return ""
-    try:
-        return _fernet.decrypt(ciphertext.encode()).decode()
-    except Exception:
-        # Value may be a legacy plaintext key stored before encryption was added
-        return ciphertext
+    return _get_fernet().decrypt(ciphertext.encode()).decode() if ciphertext else ""
+
+
+async def maintain():
+    """Rewrap configured secrets and enforce opt-in local history retention."""
+    async with database.transaction():
+        if setting("VERIFYAI_SECRET_KEY"):
+            ring = _get_fernet()
+            for table in (model_endpoints, judge_configs):
+                for row in await database.fetch_all(table.select().where(table.c.api_key != "")):
+                    rotated = ring.rotate(row["api_key"].encode()).decode()
+                    await database.execute(table.update().where(table.c.id == row["id"]).values(api_key=rotated))
+        if os.getenv("VERIFYAI_HISTORY_DAYS"):
+            from datetime import timedelta
+            days = int(os.environ["VERIFYAI_HISTORY_DAYS"])
+            if days < 1:
+                raise ValueError("History retention requires positive days")
+            cutoff = (datetime.utcnow() - timedelta(days=days)).isoformat()
+            await database.execute(verification_runs.delete().where(verification_runs.c.timestamp < cutoff))
 
 
 DATABASE_URL = "sqlite:///verifyai.db"
@@ -139,8 +136,8 @@ async def init_db():
                 await database.execute(
                     test_cases.insert().values(id=tc_id, name=name, prompt=prompt, expected_output=expected, created_at=created_at)
                 )
-    except Exception as e:
-        print(f"Error seeding test cases: {e}")
+    except Exception:
+        print("Error seeding test cases")
 
     # Seed default model endpoints
     try:
@@ -157,8 +154,8 @@ async def init_db():
                 await database.execute(
                     model_endpoints.insert().values(id=m_id, name=name, provider=provider, api_key=api_key, base_url=base_url, model_name=model_name, is_active=is_active)
                 )
-    except Exception as e:
-        print(f"Error seeding model endpoints: {e}")
+    except Exception:
+        print("Error seeding model endpoints")
 
 async def close_db():
     if database.is_connected:
@@ -287,7 +284,9 @@ async def save_model_endpoint(
             name=name,
             provider=provider,
             model_name=model_name,
-            api_key=encrypt_api_key(api_key),
+            api_key=encrypt_api_key(api_key) if api_key else sqlalchemy.case(
+                    [((model_endpoints.c.provider == provider) & (model_endpoints.c.base_url == base_url),
+                      model_endpoints.c.api_key)], else_=""),
             base_url=base_url,
             is_active=is_active
         )
@@ -425,7 +424,9 @@ async def save_judge_config(
         await database.execute(
             judge_configs.update().where(judge_configs.c.id == config_id).values(
                 name=name, provider=provider, model_name=model_name,
-                api_key=encrypt_api_key(api_key), base_url=base_url,
+                api_key=encrypt_api_key(api_key) if api_key else sqlalchemy.case(
+                    [((judge_configs.c.provider == provider) & (judge_configs.c.base_url == base_url),
+                      judge_configs.c.api_key)], else_=""), base_url=base_url,
                 is_default=is_default,
             )
         )

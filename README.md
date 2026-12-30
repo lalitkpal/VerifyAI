@@ -4,6 +4,33 @@ VerifyAI checks what an agent did and what it returned. Validate a tool sequence
 
 For SDK event recording, OTLP ingestion, mock tools, approval checks, reliability statistics and tenant deployments, see the [agent service guide](AGENT_SERVICE.md).
 
+## Agent assurance · Phases 17–21
+
+Check a synthetic planner-to-reader delegation offline after installation.
+
+```bash
+python -m verifyai.cli.main assurance examples/assurance.json
+```
+
+Or sign in to the [Security Center](http://127.0.0.1:8080/security) as an operator and choose **Assurance**. Use [the sample recording](examples/assurance.json) with your tenant ID. The report shows handoffs and findings per step. The CLI exits 0 for a clean recording, 1 for findings and 2 for invalid input.
+
+| Phase | Capability | Entry point |
+|---|---|---|
+| 17 | Check delegation chains, message replay, inherited scopes and goal consistency | `POST /api/security/assurance` |
+| 18 | Run 22 multilingual, fault and control probes with optional follow-ups | `verifyai.exercises.exercise` with your sandbox adapter |
+| 19 | Verify signed access tokens, grants, expiry and independent approvals | `verifyai.assurance.verify_grant` and recording checks |
+| 20 | Check memory ownership, source revisions, consent and deletion | `verifyai.assurance.probe_erasure` with independent store readers |
+| 21 | Detect duplicate writes, unsafe retries and budget overruns. Cancel cooperative work on stop | `verifyai.gateway.dispatch_async` and recording checks |
+
+Use a trusted executor to supply observed outcomes and a reviewed policy. Offline evidence cannot enforce permissions, cancel external transactions or establish regulatory compliance. See the [operator guide](README.txt) for adapter contracts, limitations and upgrade instructions.
+
+### Security changes for existing installations
+
+- Keep the legacy app on loopback. For authenticated use configure both `VERIFYAI_ACCOUNTS` and `VERIFYAI_LEGACY_TENANT` and use HTTPS. Legacy storage remains single-tenant. Only that tenant's operators can sign in.
+- Back up credentials before rotating keys. Mount `VERIFYAI_SECRET_KEY_FILE` and `VERIFYAI_PAYLOAD_KEY_FILE` with the newest Fernet key first, followed by prior keys separated by commas. Recover old plaintext or inaccessible credentials before upgrading. Custom model URLs require explicit keys.
+- Configure `VERIFYAI_HISTORY_DAYS` for legacy history and schedule agent retention separately. Span, task and batch-job lifetimes are configurable. Audit and consent records remain separate.
+- Access logs omit request targets. HTTP bodies default to 8 MiB. Batch uploads accept UTF-8 CSV or restricted XLSX up to 4 MiB and 1,000 data rows.
+
 ## Privacy assurance · Phases 11–16
 
 Use the [privacy guide](README.txt) and [synthetic DPDP/GDPR case](examples/privacy.json) to test processing controls, consent withdrawal and downstream rights. The reports separate observed results from attestations and legal review. A successful technical gate does not establish legal compliance.

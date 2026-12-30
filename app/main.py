@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from app.models.ollama_chat import get_gemma3n_response
 from app.schemas import ItemRequest
 from app.utils import database
+from app.utils.access import RequestGuard
 from app.evaluations.check_sentiment import test_sentiment_using_stringcmp_002
 from app.evaluations.check_consistency import test_consistency_using_gemma3n_002
 from app.evaluations.check_summarization import test_summarization_using_gemma3n_002
@@ -21,12 +22,20 @@ app = FastAPI(title="VerifyAI Test Harness")
 # Static files & lifecycle
 # ---------------------------------------------------------------------------
 
+app.add_middleware(RequestGuard, legacy=True)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 
 @app.on_event("startup")
 async def startup():
     await database.init_db()
+    await database.maintain()
+    if os.getenv("VERIFYAI_HISTORY_DAYS"):
+        from datetime import datetime, timedelta, timezone
+        from app.utils import benchmark_history
+        cutoff = datetime.now(timezone.utc) - timedelta(days=int(os.environ["VERIFYAI_HISTORY_DAYS"]))
+        with benchmark_history.connection() as db:
+            db.execute("DELETE FROM benchmarks WHERE created<?", (cutoff.isoformat(),))
 
 
 @app.on_event("shutdown")

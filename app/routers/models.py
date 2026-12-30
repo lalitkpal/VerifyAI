@@ -11,7 +11,10 @@ _TEST_PROMPT = "Hello! Please reply with exactly the word 'OK'."
 
 @router.get("/models")
 async def get_models():
-    return await database.get_model_endpoints()
+    models = await database.get_model_endpoints()
+    for model in models:
+        model["has_api_key"] = bool(model.pop("api_key", ""))
+    return models
 
 
 @router.post("/models")
@@ -46,4 +49,4 @@ async def test_model_endpoint(cfg: ModelConfigRequest):
         )
         return {"status": "success", "response": response_text}
     except Exception as exc:
-        return {"status": "error", "message": str(exc)}
+        return {"status": "error", "message": "Model connection failed"}

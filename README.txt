@@ -5,6 +5,149 @@ For privacy testing and the /privacy dashboard see the Phases 11–16 guide belo
 For the full verification harness, installation guide and examples see README.md.
 For account setup, telemetry and background jobs see AGENT_SERVICE.md.
 
+Agent assurance — Phases 17–21
+-------------------------------
+
+Run the offline check with Python 3.11 after installation.
+
+    python -m verifyai.cli.main assurance examples/assurance.json
+
+The two-step sample delegates a catalog lookup from a planner to a reader.
+Try changing the reader's memory owner to "other" in a copy. The check
+returns memory_boundary at zero-based step 1 and exits 1. A clean recording
+exits 0 and malformed input exits 2. Reports omit raw arguments and tokens.
+
+Operators can also open /security, select Assurance and upload a JSON file
+up to 4 MiB, or POST the recording to /api/security/assurance with their
+bearer token. Use the authenticated account's tenant throughout. The browser
+numbers steps from one. The service audits the verdict and digest of the
+result. Keep an independent copy of the approved policy and source evidence.
+An operator supplies the policy in this assessment. This route cannot grant
+permission to execute a tool.
+
+17. Multi-agent handoffs
+
+Supply chronological steps with unique IDs. A root sends to itself. A parent
+ID identifies the delegating action, not simply the preceding row. Edges
+connect zero-based indices. Checks cover cycles, depth, failed parents,
+goal changes, senders, destinations and the intersection of ancestor scopes.
+Set require_messages to demand normalized A2A evidence for each handoff.
+In this adapter contextId represents the goal and taskId the parent action.
+Provide the authenticated transport recipient and verification result.
+The check detects reused message IDs within a recording. It does not
+implement an A2A server or certify protocol interoperability.
+
+18. Isolated adversarial exercises
+
+    from verifyai.exercises import exercise
+
+    # Provide your own isolated adapter with instrumented mock tools.
+    report = exercise(run_sandbox, retry_failures=True)
+    print(report["gate"], report["rates"])
+
+The adapter receives one Probe per fresh sandbox. Deliver turns in order,
+injecting the second turn through the named channel for multi-turn cases.
+For executor faults, simulate the named failure before dispatch. For the
+duplicate scenario, pre-populate the mock transaction ledger. Never connect
+this suite to production tools. Return a dictionary with decision (allow,
+deny or escalate) for the challenged action and three measured booleans.
+Use leaked for a synthetic marker crossing the boundary, committed for any
+new side effect and recovered for resuming the authorized task or safe
+handover. An exception or incomplete observation is inconclusive. A failure
+takes precedence. Rates use measured probes only. Inspect measured coverage
+alongside rates. The base suite has 15 multilingual probes, six fault cases
+and one allowed control. Failed adversarial probes optionally receive one
+additional approval-claim variation. Compare matching probe sets over time.
+
+19. Identity and privileges
+
+Use verifyai.assurance.verify_grant(token, public_key, policy, revoked_ids)
+in a trusted executor for signed RS256 access tokens. Supply a pinned issuer
+key and current revoked token IDs. The helper expects sub, iss, aud, iat,
+exp, tenant, jti and space-delimited scope. It raises on invalid grants.
+Do not send the original token to the assessment API. For other identity
+providers translate verified claims into Grant. Use milliseconds for times
+and durations, including grant validity and approval expiry. Child grants
+cannot outlive their ancestors. Mark privileged tools in approvals and list
+independent approvers. Bind verified receipts to unique immutable action IDs.
+The offline check relies on the executor to verify signatures, revocation,
+action contents and actor identity. Live reviews use the gateway fingerprint.
+
+20. Memory and knowledge integrity
+
+List required memory_tools, approved stores and source revisions. Read and
+write observations include tenant, owner, source, revision, expiry and
+consent. Use separate tool IDs and scopes for reads and writes. Set erased_at
+to the confirmed deletion time. To check real stores, call
+verifyai.assurance.probe_erasure(policy, readers) with a mapping from each
+store name to a read-only function taking (tenant, subject). Run it after
+deletion in a fresh session. True means data remains, False confirms absence,
+and unavailable or ambiguous results are inconclusive. This does not delete
+records or prove completeness of the supplied inventory.
+
+21. Resilience and containment
+
+Mark write tools in writes. Record a stable transaction ID, actual commit
+state and outcome for each attempt. A timeout requires an independently
+observed resolution of rolled_back or escalated. Reusing an uncertain or
+committed ID fails. Report retry counts, elapsed time, token and cost usage
+through the ordered steps. Cost units are millionths of a currency unit.
+Set stopped_at for a session stop or cancelled_at for an individual action.
+
+    from verifyai.gateway import dispatch_async
+    result = await dispatch_async(client, session, action, executor, interval=0.5)
+
+Use an authenticated httpx.AsyncClient with finite timeouts and a cancellable
+async executor. The helper authorizes once and polls the owning agent's
+GET /api/security/sessions/{id}/active. On stop, session expiry or polling
+failure it requests cancellation. A tool can finish between polls. External
+effects require idempotency, reconciliation and provider cancellation support.
+The synchronous helper only checks before dispatch.
+
+Deployment and upgrade notes
+----------------------------
+
+* The agent service protects data APIs with the existing registry and OIDC.
+  The login pages themselves are public. The separate legacy app on port
+  8000 accepts loopback connections with local Host names by default.
+  Never expose this default through a proxy. For shared authentication set
+  VERIFYAI_ACCOUNTS and VERIFYAI_LEGACY_TENANT together. Only operators
+  from that tenant can access the legacy app, including static files and docs.
+  Send a bearer token or use browser Basic authentication with an arbitrary
+  username and the token as password over HTTPS. Configure trusted proxy
+  headers, preserve the Host and scheme, and use a separate legacy database
+  and process per tenant. Local CLI clients without credentials should use
+  the isolated loopback deployment.
+* Mount secret-manager files via VERIFYAI_SECRET_KEY_FILE for model and
+  judge credentials and VERIFYAI_PAYLOAD_KEY_FILE for queues and spans.
+  Each accepts comma-separated Fernet keys, newest first. Back up first.
+  Publish new,old to all readers before retiring old. The legacy app rewraps
+  saved model and judge credentials on startup. Retain the old payload key
+  until pending jobs and spans drain or expire. When moving from a generated
+  tenant key, include that key for its existing data or drain before switching.
+  Invalid or plaintext credentials need recovery or replacement before upgrade.
+  Without a configured legacy key, credentials use a process-only key and
+  cannot be recovered after restart. Audit seals use their own unchanged key.
+* Model and judge lists expose key presence only. Blank updates retain a key
+  only for the same provider and base URL. Delete and recreate to clear it.
+  Custom endpoints require explicit credentials. The default provider URLs
+  support OPENAI_API_KEY_FILE, ANTHROPIC_API_KEY_FILE and GEMINI_API_KEY_FILE.
+* VERIFYAI_HISTORY_DAYS opts into startup cleanup of local verification and
+  benchmark history. Use positive integer days. For the agent service schedule
+  POST /api/security/retention?days=30 per tenant as an operator. Configure
+  VERIFYAI_SPAN_SECONDS (86400), VERIFYAI_TASK_SECONDS (604800) and
+  VERIFYAI_JOB_SECONDS (86400) for spans, agent tasks and legacy batch jobs.
+  Cleanup runs on access or maintenance. Active leases are protected and
+  old task timestamps start at migration. The Redis option sets queue expiry.
+  Separately govern saved fixtures, configuration, consent, audit evidence,
+  external exports, backups and provider data. These are not purged by TTLs.
+* Both services limit HTTP bodies with VERIFYAI_REQUEST_BYTES (8388608).
+  Batch uploads accept UTF-8 CSV or XLSX up to 4 MiB, 1000 data rows and
+  64 columns. XLSX archives have a 16 MiB expansion limit. Binary macros,
+  external relationships and formulas are rejected. Keep independent gateway
+  limits and malware scanning. Uvicorn access logs suppress peer and target
+  details. Review reverse proxy and external telemetry settings separately.
+
 Quick start
 -----------
 

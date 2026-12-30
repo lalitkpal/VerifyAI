@@ -14,6 +14,7 @@ from pydantic import conint
 from app.routers.privacy import privacy_gate, initialize as init_privacy
 from app.utils import benchmark_history as store
 from app.utils import agent_tasks, collector
+from verifyai.assurance import Recording, assess as assess_assurance
 from verifyai.security import (Action, Assessment, Descriptor, Profile, Severity, assess,
                                digest, generate, inspect_action, inspect_descriptor)
 from verifyai.trajectory import Name, Schema
@@ -88,6 +89,7 @@ def stop(key: str, request: Request):
 
 @router.post("/sessions/{key}/authorize")
 def authorize(key: str, action: Action, request: Request, approval: str = ""):
+    approval = request.headers.get("X-VerifyAI-Approval", approval)
     require(request, "agent")
     with transaction() as db:
         row = session_row(db, key)
@@ -263,6 +265,7 @@ def purge(request: Request, days: conint(ge=1, le=36500)):
         init_privacy(db)
         privacy_count = db.execute("DELETE FROM privacy_reports WHERE created<?", (cutoff.isoformat(),)).rowcount
         agent_tasks.initialize(db)
+        agent_tasks.expire(db)
         collector.initialize(db)
         removed = db.execute("DELETE FROM benchmarks WHERE created<?", (cutoff.isoformat(),)).rowcount
         db.execute("DELETE FROM tasks WHERE status='completed' AND report NOT IN (SELECT id FROM benchmarks)")
@@ -272,3 +275,26 @@ def purge(request: Request, days: conint(ge=1, le=36500)):
                 db.execute("DELETE FROM sessions WHERE id=?", (row["id"],))
         store.audit(db, "retention.applied", str(days))
     return dict(reports=removed, events=events, privacy_reports=privacy_count)
+
+
+@router.post("/assurance")
+def assurance(request: Request, recording: Recording):
+    require(request, "operator")
+    if recording.policy.tenant != request.state.account.tenant:
+        raise HTTPException(403, "Tenant mismatch")
+    result = assess_assurance(recording)
+    with transaction() as db:
+        store.audit(db, "assurance.passed" if result["passed"] else "assurance.failed",
+                    digest(result))
+    return result
+
+
+@router.get("/sessions/{key}/active")
+def active(key: str, request: Request):
+    require(request, "agent")
+    with transaction() as db:
+        row = session_row(db, key)
+        if row["owner"] != store.principal.get():
+            raise HTTPException(403, "Wrong session owner")
+        expires = row["started"] + Profile.parse_raw(row["policy"]).seconds
+        return {"active": not json.loads(row["state"])["stopped"] and time.time() < expires}
