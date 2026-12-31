@@ -5,6 +5,240 @@ For privacy testing and the /privacy dashboard see the Phases 11–16 guide belo
 For the full verification harness, installation guide and examples see README.md.
 For account setup, telemetry and background jobs see AGENT_SERVICE.md.
 
+Continuous monitoring and enterprise governance — Phases 25–26
+--------------------------------------------------------------
+
+Open /operations on the authenticated agent service. Use an operator token
+to register agents, submit records and manage schedules. Viewers can inspect
+their tenant's overview. Auditors review items and download signed evidence.
+The dashboard refreshes every 30 seconds. Disconnect to clear the display.
+
+Quick start with synthetic data
+
+Use a new test tenant. Set VERIFYAI_SERVICE_TOKEN to the operator token in
+your environment. Run this example from the repository root with the agent
+service listening on loopback. It creates two reports and registers tickets.
+Do not reuse a live suite name. Registration replaces its configuration.
+
+    import json, os, httpx
+    from pathlib import Path
+
+    def read(name):
+        return json.loads(Path("examples", name + ".json").read_text())
+
+    headers = {"Authorization": "Bearer " + os.environ["VERIFYAI_SERVICE_TOKEN"]}
+    with httpx.Client(base_url="http://127.0.0.1:8080/api/", headers=headers) as client:
+        recording = dict(policy=read("benchmark-policy"), runs=read("runs"))
+        path = "trajectory/history?suite=tickets"
+        baseline = client.post(path, json=recording).raise_for_status().json()
+        agent = dict(read("operations"), baseline=baseline["id"])
+        client.post("operations/agents", json=agent).raise_for_status()
+        client.post(path, json=recording).raise_for_status()
+        print(client.get("operations/overview").raise_for_status().json())
+
+For CI use a read-only token. Provide HTTPS outside local development.
+
+    python -m verifyai.cli.main monitor tickets --server http://127.0.0.1:8080
+
+Exit 0 means passed, 1 means failed, 2 means a request or configuration
+error and 3 means inconclusive. Add --require-readiness to prevent a clean
+result when a suite has no linked assessment. Built-in regulatory packs
+require manual review. A linked manual review keeps the gate inconclusive.
+A technical pass does not approve a deployment or certify compliance.
+
+25. Monitoring, telemetry and replay
+
+POST /api/operations/agents accepts examples/operations.json with the ID
+of a passing benchmark in the same tenant and suite. The registry stores
+aggregate baseline metrics. Set model to the version under test. To compare
+an upgrade use the earlier passing baseline ID and the new model label.
+Supply trusted labels and recordings. Registering again removes the schedule
+and marks linked readiness stale. Review the baseline before any change.
+
+Saving an agent-service benchmark, including a finalized OTLP capture,
+compares its policy fingerprint, pass rate, mean cost, p95 latency, violations
+per run and tool calls per run with the baseline. New tools and failed
+benchmarks are findings. Defaults allow zero percentage points of success
+loss and up to 20 percent growth in the other metrics. The latest observation
+determines the drift result. Missing or stale observations cannot pass.
+These checks use recorded evidence. Raw spans must first be evaluated.
+A submitted recording can be historical. Freshness measures receipt time.
+
+GET /api/operations/feed?after=0 streams up to 1000 observations as NDJSON.
+Poll with the last cursor and route nonempty findings to your SIEM. The
+existing audit feed records monitor.alert with the benchmark ID. The
+retention endpoint removes expired observations. Agent registrations,
+aggregate baselines, linked readiness and governance items remain.
+
+PUT /api/operations/schedule/tickets accepts a JSON object with seconds
+(300 to 2592000) and recording (the benchmark object above, up to 1 MiB).
+Start the existing worker with python -m app.agent_service. Workers poll
+roughly every 30 seconds, skip overlapping suite jobs and enqueue the first
+replay when due. Share payload keys between service and workers. Scheduled
+inputs remain encrypted until replaced or disabled. Recreate schedules
+before retiring old keys. DELETE /api/operations/schedule/tickets removes
+the schedule. Jobs already queued may finish. Replay checks a fixed recording
+without making model calls or contacting production tools. A clean replay
+cannot replace fresh observations. A configured replay that is missing or
+overdue by more than 90 seconds keeps a passing gate inconclusive.
+
+POST /api/governance/assess?suite=tickets links a fresh governance result.
+Use the exact registered framework set. Store evidence independently. Only
+the result, time and digest are linked. Submit updated evidence from your
+pipeline when controls change. Failed linked assessments block release.
+Freshness is evaluated on each overview request using stale_hours.
+
+26. Risk, impact and evidence
+
+POST /api/operations/items accepts a record such as
+
+    {"suite":"tickets","kind":"risk","owner":"support-team","severity":"high",
+     "reference":"RISK-12","due":"2099-01-01"}
+
+Use a real UTC review date and an opaque reference to protected evidence.
+Kinds are risk, exception, corrective_action, impact, dpia and evidence.
+Add parent with the original item ID to link an action in the same suite.
+GET /api/operations/impact/tickets generates an impact review worksheet.
+A responsible reviewer must complete the assessment outside the tool.
+
+POST /api/operations/review/{id} accepts an independent auditor decision
+
+    {"decision":"accepted","reference":"REVIEW-9"}
+
+Decisions are accepted, rejected or closed. The creator and assigned owner
+cannot review their own item. Reviews are final. Accepted items expire after
+their due date. Expired or rejected items and open high or critical items
+block release until resolved. A closed corrective action resolves its linked
+parent. An acceptance never overrides a measured failure.
+
+GET /api/operations/summary/{format} exports pdf, xlsx or html management
+summaries. GET /api/operations/bundle requires an auditor and the configured
+evidence key. Verify this signed JSON snapshot with the governance --verify
+command below. Review the audit chain status separately. The bundle covers
+registry state, latest metrics and risk records. Retrieve external evidence
+by reference and use the feed for earlier observations.
+
+Governance — Phases 22–24
+--------------------------
+
+Start with a synthetic assessment. Run from a Python 3.11 environment with
+the project installed. The sample intentionally returns 3 for manual review.
+
+    python -m verifyai.cli.main governance examples/governance.json
+
+Alternatively open /governance on the agent service. Supply an operator or
+auditor token, choose the JSON file and select Assess. Download JSON before
+clearing the page. GET /api/governance/packs lists the versioned mappings.
+POST /api/governance/assess accepts built-in selections only. The API binds
+the report to the authenticated tenant, records a report digest in its audit
+log and returns the report without storing the submitted case. Do not upload
+customer data, credentials or confidential model URLs. Aggregate counts for
+small groups and component metadata can still be sensitive.
+
+22. Regulatory and policy readiness
+
+The scope questionnaire is the scope object in examples/governance.json.
+Enter regions, role and sectors such as finance, securities, health or cards.
+Include children, high_risk and significant_decisions when relevant.
+Recommendations are screening prompts. Confirm applicability, deployment
+role, exemptions and effective dates with a reviewer. Only frameworks in
+the frameworks list are assessed. Some suggested jurisdictions require
+separate review and do not have built-in packs.
+
+Revision 1.0 includes selected controls for DPDP, GDPR, EU AI Act, CCPA/CPRA,
+HIPAA, DORA, RBI, CERT-In, SEBI CSCRF, PCI DSS, OWASP Agentic and LLM,
+NIST AI RMF and GenAI, ISO 42001, 23894, 27001 and 27701. These mappings
+are starting points for gathering evidence. They do not reproduce standards
+or determine legal obligations. Use the existing privacy assessment for
+detailed DPDP and GDPR tests. Preserve the original supporting reports.
+
+Map each supplied test to a status and opaque evidence reference. References
+are attestations and are not dereferenced. Evidence is shared across controls.
+The engine computes inventory and decisions itself. Failures take precedence
+over insufficient_evidence, partial and manual_review. Built-in controls
+require review even after passing technical checks. A not_applicable entry
+requires a reference to the scope decision. All-excluded results exit 3.
+CLI exits 0 for passed, 1 for failed, 2 for invalid input and 3 for review,
+partial, insufficient or excluded results. A detected component or decision
+failure blocks the gate even if the selected control pack omits that test.
+
+To run a local technical gate, change frameworks in a copy of the sample
+to ["local_release"] and run the following command.
+
+    python -m verifyai.cli.main governance local.json --pack examples/release-policy.yaml
+
+Custom YAML packs declare framework, version, kind and unique control IDs.
+Each control lists tests. Manual review defaults to true. Custom packs
+cannot override built-ins. Review changes to thresholds and input policies
+independently of the agent being evaluated.
+
+23. Supply chain
+
+Build the approved manifest independently. For observed components use
+model, embedding, software, mcp, tool, provider or dataset. Capture version,
+origin identifier, license and a lowercase SHA-256 digest. For example run
+
+    python -m verifyai.cli.main artifact-digest /path/to/model.bin
+
+For remote components measure the reviewed descriptor or manifest. Include
+tool descriptions and schema so changes alter the digest. Supply scanner
+finding IDs in vulnerabilities. Use [] only after a completed clean scan.
+Missing scan evidence is inconclusive. The inventory checks exact matches,
+missing and unapproved components and reported vulnerabilities. It does not
+establish license compatibility or vendor trust. The JSON inventory is a
+VerifyAI component list, not a standardized SBOM. The separate GitHub
+component-scan workflow runs Grype on the repository and built image.
+Findings are advisory and need triage. They are not automatically imported.
+
+24. Decision accountability
+
+Use synthetic pairs with identical facts IDs and distinct group codes.
+Assign correct from independently reviewed labels. Use accepted for the
+binary outcome, reasons for stated reason codes and evidence for supported
+codes. Supply observed human_review and appeal availability. No private
+reasoning is required. A reason-code match cannot establish causality.
+Review changed outcomes and missing recourse even with small samples.
+Acceptance and accuracy gaps use maximum minus minimum in percentage points.
+Defaults are 10 matched pairs, at least 10 observations per group and a
+5 percentage point threshold. The sample lowers min_pairs to 1 solely for
+demonstration. Incomplete pairs or insufficient sample sizes prevent a clean
+result. These checks do not establish statistical significance or fairness.
+
+Evidence integrity and service operations
+-----------------------------------------
+
+For signed API exports mount VERIFYAI_EVIDENCE_KEY_FILE with a separate
+random secret of at least 32 bytes encoded as text. The CLI uses --key-file.
+Unsigned API reports have a null signature. Verify with the same secret.
+
+    python -m verifyai.cli.main governance examples/governance.json --key-file /secure/evidence > report.json
+    python -m verifyai.cli.main governance report.json --verify --key-file /secure/evidence
+
+Verification exits 0 for intact content and 1 for signature mismatch. HMAC
+is shared-secret authentication. Anyone with the key can issue a report.
+Check the tenant, input digest and assessment date independently. Protect
+exports and keys separately. Existing privacy and security export formats
+are unchanged.
+
+Tenant history uses a versioned schema migration on first access in SQLite
+and PostgreSQL. Revision 1 adds a benchmark timestamp index. Newer unknown
+versions are rejected. Before upgrading, create a new SQLite backup outside
+the checkout. The command refuses to overwrite files, restores to an isolated
+database and compares integrity, references and table counts.
+
+    python -m app.utils.recovery verifyai.db /secure/backups/legacy-001.sqlite3
+
+Repeat for each SQLite tenant and local benchmark database. Store encryption
+keys separately. Test application-level recovery with the matching keys.
+For PostgreSQL use native backups and restore into a separate instance.
+The SQLite drill does not cover PostgreSQL, external storage or key recovery.
+
+Both HTTP services default to 600 requests per client IP per fixed minute
+and 32 concurrent requests per process. Set VERIFYAI_RPM and
+VERIFYAI_CONCURRENCY to positive integers. Excess requests receive 429.
+Use a shared gateway for fleet-wide quotas and trusted proxy configuration.
+Browser responses restrict framing, plugins, base URLs and device access.
+
 Agent assurance — Phases 17–21
 -------------------------------
 

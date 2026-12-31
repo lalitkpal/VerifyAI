@@ -266,6 +266,9 @@ def purge(request: Request, days: conint(ge=1, le=36500)):
         privacy_count = db.execute("DELETE FROM privacy_reports WHERE created<?", (cutoff.isoformat(),)).rowcount
         agent_tasks.initialize(db)
         agent_tasks.expire(db)
+        from app.utils import monitor
+        monitor.initialize(db)
+        db.execute("DELETE FROM observations WHERE created<?", (cutoff.timestamp(),))
         collector.initialize(db)
         removed = db.execute("DELETE FROM benchmarks WHERE created<?", (cutoff.isoformat(),)).rowcount
         db.execute("DELETE FROM tasks WHERE status='completed' AND report NOT IN (SELECT id FROM benchmarks)")

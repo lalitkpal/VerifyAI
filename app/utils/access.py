@@ -4,6 +4,8 @@ import binascii
 import hashlib
 import json
 import logging
+import time
+from threading import Lock
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -91,10 +93,36 @@ class RequestGuard:
     """Bound incoming requests including chunked uploads before multipart parsing."""
     def __init__(self, app, legacy=False):
         self.app, self.legacy = app, legacy
+        self.window = None
+        self.counts = {}
+        self.active = 0
+        self.lock = Lock()
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        peer = (scope.get("client") or ("unknown",))[0]
+        with self.lock:
+            window = int(time.monotonic() // 60)
+            if window != self.window:
+                self.counts.clear()
+                self.window = window
+            limited = (self.active >= int(os.getenv("VERIFYAI_CONCURRENCY", "32"))
+                       or self.counts.get(peer, 0) >= int(os.getenv("VERIFYAI_RPM", "600"))
+                       or (peer not in self.counts and len(self.counts) >= 10000))
+            if not limited:
+                self.counts[peer] = self.counts.get(peer, 0) + 1
+                self.active += 1
+        if limited:
+            return await JSONResponse({"detail": "Request limit reached"}, 429,
+                headers={"Retry-After": "60"})(scope, receive, send)
+        try:
+            await self.handle(scope, receive, send)
+        finally:
+            with self.lock:
+                self.active -= 1
+
+    async def handle(self, scope, receive, send):
         headers = Headers(scope=scope)
         if self.legacy:
             if headers.get("sec-fetch-site") == "cross-site" or (
@@ -131,6 +159,8 @@ class RequestGuard:
                 out["cache-control"] = "no-store"
                 out["x-content-type-options"] = "nosniff"
                 out["x-frame-options"] = "DENY"
+                out["content-security-policy"] = "frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+                out["permissions-policy"] = "camera=(), microphone=(), geolocation=()"
                 out["referrer-policy"] = "no-referrer"
             await send(event)
 

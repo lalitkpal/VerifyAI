@@ -577,6 +577,74 @@ def assurance(source):
     sys.exit(int(not report["passed"]))
 
 
+@cli.command("monitor")
+@click.argument("suite")
+@click.option("--server", default="http://127.0.0.1:8080")
+@click.option("--require-readiness", is_flag=True)
+def monitor(suite, server, require_readiness):
+    """Check a registered suite using VERIFYAI_SERVICE_TOKEN."""
+    import os
+    token = os.getenv("VERIFYAI_SERVICE_TOKEN")
+    if not token:
+        raise click.UsageError("Set VERIFYAI_SERVICE_TOKEN")
+    try:
+        response = httpx.get(server.rstrip("/") + "/api/operations/overview",
+                             headers={"Authorization": "Bearer "+token}, timeout=15)
+        response.raise_for_status()
+        agent = next(a for a in response.json()["agents"] if a["suite"] == suite)
+    except (httpx.HTTPError, ValueError, KeyError, StopIteration, TypeError):
+        raise click.UsageError("Cannot load registered suite") from None
+    gate = agent["gate"]
+    if require_readiness and not agent["readiness"] and gate == "passed":
+        gate = "inconclusive"
+    click.echo(json.dumps(dict(suite=suite, gate=gate, stale=agent["stale"],
+                               blockers=agent["blocked_by"])))
+    sys.exit({"passed": 0, "failed": 1}.get(gate, 3))
+
+
+@cli.command("artifact-digest")
+@click.argument("path", type=click.Path(exists=True, dir_okay=False))
+def artifact_digest(path):
+    """Measure a local model, dataset or software artifact."""
+    from verifyai.governance import measure_artifact
+    click.echo(measure_artifact(path))
+
+
+@cli.command("governance")
+@click.argument("source", type=click.File("r", encoding="utf-8"))
+@click.option("--pack", multiple=True, type=click.File("r", encoding="utf-8"))
+@click.option("--key-file", type=click.File("r"))
+@click.option("--verify", is_flag=True)
+def governance(source, pack, key_file, verify):
+    """Evaluate JSON evidence with optional local YAML packs or verify a signed export."""
+    import yaml
+    from verifyai import evidence
+    from verifyai.governance import Assessment, evaluate
+    from verifyai.security import digest
+
+    try:
+        data = json.load(source)
+        key = key_file.read().strip() if key_file else None
+        if verify:
+            if not key or pack:
+                raise ValueError
+            ok = evidence.verify(data, key)
+            click.echo("Verified" if ok else "Invalid signature")
+            sys.exit(0 if ok else 1)
+        if not isinstance(data, dict):
+            raise ValueError
+        if pack:
+            data["packs"] = [*data.get("packs", []), *(yaml.safe_load(f) for f in pack)]
+        case = Assessment.parse_obj(data)
+        report = evaluate(case)
+        report["input_digest"] = digest(case.dict())
+        output = evidence.sign(report, key) if key_file else report
+    except (ValueError, TypeError, RecursionError, yaml.YAMLError):
+        raise click.UsageError("Invalid evidence, pack selection or key") from None
+    click.echo(json.dumps(output, indent=2))
+    sys.exit({"passed": 0, "failed": 1}.get(report["gate"], 3))
+
+
 def main():
     cli()
 

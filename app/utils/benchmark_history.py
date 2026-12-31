@@ -4,6 +4,7 @@ import os
 import hashlib
 import hmac
 from pathlib import Path
+from app.utils.recovery import migrate
 from app.utils.store import postgres, setting
 import sqlite3
 from contextvars import ContextVar
@@ -35,6 +36,11 @@ def connection():
             created TEXT, actor TEXT, action TEXT, target TEXT)""")
         db.execute("""CREATE TABLE IF NOT EXISTS seals (
             entry INTEGER PRIMARY KEY, signature TEXT NOT NULL)""")
+        if not dsn:
+            db.execute("BEGIN IMMEDIATE")
+        migrate(db)
+        if not dsn:
+            db.commit()
         yield db
 
 
@@ -98,6 +104,9 @@ def save(suite, report, request, job=None):
         audit(db, "report.saved", key)
         db.execute("INSERT INTO benchmarks(id,suite,created,summary,runs) VALUES (?, ?, ?, ?, ?)",
                    (key, suite, created, json.dumps(summary), json.dumps(runs)))
+        if tenant_db.get():
+            from app.utils.monitor import observe
+            observe(db, suite, key, summary, runs, bool(job and principal.get() == "scheduler"))
     return dict(report, id=key, suite=suite, created=created)
 
 
