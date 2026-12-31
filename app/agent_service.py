@@ -5,6 +5,8 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, FileResponse
+from app.routers.operations import router as operations_router
+from app.utils.monitor import schedule_due
 from app.routers.governance import router as governance_router
 from app.routers.privacy import router as privacy_router
 from app.routers.security import router as security_router
@@ -35,6 +37,12 @@ app.include_router(router, prefix="/api")
 app.include_router(security_router)
 app.include_router(privacy_router)
 app.include_router(governance_router)
+app.include_router(operations_router)
+
+
+@app.get("/operations", include_in_schema=False)
+def operations():
+    return FileResponse(Path(__file__).parent / "static" / "operations.html")
 
 
 @app.get("/governance", include_in_schema=False)
@@ -57,7 +65,7 @@ def center():
 @app.middleware("http")
 async def authorize(request: Request, call_next):
     path = request.scope["path"].rstrip("/")
-    if path in ("/security", "/privacy", "/governance") and request.method == "GET":
+    if path in ("/security", "/privacy", "/governance", "/operations") and request.method == "GET":
         return await call_next(request)
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     account = authenticate(token)
@@ -72,6 +80,8 @@ async def authorize(request: Request, call_next):
         allowed = account.role in ("collector", "operator")
     elif path in ("/api/governance/assess", "/api/privacy/assess", "/api/privacy/scope"):
         allowed = account.role in ("operator", "auditor")
+    elif path.startswith("/api/operations/review/"):
+        allowed = account.role == "auditor"
     elif path == "/api/audit":
         allowed = account.role == "auditor"
     elif path.startswith("/api/security/") and account.role == "auditor":
@@ -149,10 +159,16 @@ def evidence(key: str, request: Request):
 
 
 def worker():
+    next_poll = 0
     while True:
+        poll = time.monotonic() >= next_poll
+        if poll:
+            next_poll = time.monotonic() + 30
         worked = False
         for tenant in sorted({a.tenant for a in accounts().values()}):
             history.tenant_db.set(database(tenant))
+            if poll:
+                schedule_due()
             worked |= agent_tasks.process_one()
         if not worked:
             time.sleep(1)

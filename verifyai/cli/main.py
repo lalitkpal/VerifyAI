@@ -577,6 +577,31 @@ def assurance(source):
     sys.exit(int(not report["passed"]))
 
 
+@cli.command("monitor")
+@click.argument("suite")
+@click.option("--server", default="http://127.0.0.1:8080")
+@click.option("--require-readiness", is_flag=True)
+def monitor(suite, server, require_readiness):
+    """Check a registered suite using VERIFYAI_SERVICE_TOKEN."""
+    import os
+    token = os.getenv("VERIFYAI_SERVICE_TOKEN")
+    if not token:
+        raise click.UsageError("Set VERIFYAI_SERVICE_TOKEN")
+    try:
+        response = httpx.get(server.rstrip("/") + "/api/operations/overview",
+                             headers={"Authorization": "Bearer "+token}, timeout=15)
+        response.raise_for_status()
+        agent = next(a for a in response.json()["agents"] if a["suite"] == suite)
+    except (httpx.HTTPError, ValueError, KeyError, StopIteration, TypeError):
+        raise click.UsageError("Cannot load registered suite") from None
+    gate = agent["gate"]
+    if require_readiness and not agent["readiness"] and gate == "passed":
+        gate = "inconclusive"
+    click.echo(json.dumps(dict(suite=suite, gate=gate, stale=agent["stale"],
+                               blockers=agent["blocked_by"])))
+    sys.exit({"passed": 0, "failed": 1}.get(gate, 3))
+
+
 @cli.command("artifact-digest")
 @click.argument("path", type=click.Path(exists=True, dir_okay=False))
 def artifact_digest(path):

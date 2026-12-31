@@ -1,0 +1,106 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Operations | VerifyAI</title>
+<style>
+body{margin:0;background:#f3f6fa;color:#162d48;font:16px/1.5 system-ui}
+header{background:#142943;color:white;padding:18px 5%}a{color:inherit;margin-left:2em}
+main{max-width:1100px;margin:auto;padding:3vw}section,form,article{background:white;border:1px solid #dbe3ed;border-radius:12px;padding:20px;margin-bottom:18px;overflow:auto}
+input,select,button{padding:10px;border-radius:6px;border:1px solid #bdcad7;font:inherit;max-width:95%;margin:4px}
+button{cursor:pointer;color:white;background:#145baa}button:disabled{opacity:.5}
+table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:10px;border-bottom:1px solid #dde5ec}
+h1,h2{line-height:1.2}small{color:#48637d}#counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+strong{display:block;font-size:2em}.failed,.expired{color:#ac2828}.passed{color:#086245}
+</style>
+<header><b>VerifyAI</b><a href="/governance">Governance</a><a href="/security">Security</a></header>
+<main><h1>Agent operations</h1>
+<form id="login"><label>Service token <input type="password" id="token" required autocomplete="off"></label><button>Connect</button></form>
+<p role="status" id="status"></p>
+<div id="board" hidden><button id="refresh">Refresh</button><button id="download">Auditor bundle</button><select id="format" aria-label="Export format"><option>pdf</option><option>xlsx</option><option>html</option></select><button id="summary">Export summary</button><button id="exit">Disconnect</button>
+<div id="counts"></div><div id="tables"></div>
+<form id="change"><h2>Submit a record</h2>
+<p>Use JSON from the operator guide. Registration replaces the suite configuration and removes any scheduled replay.</p>
+<select id="kind" aria-label="Operation"><option value="agents">Register agent</option><option value="items">Open item</option><option value="review">Review item</option><option value="schedule">Schedule replay</option></select>
+<input id="target" aria-label="Target" placeholder="Review ID or schedule suite">
+<input id="file" required type="file" accept=".json" aria-label="JSON record"><button id="send">Submit</button></form>
+</div></main>
+<script>
+const el=id=>document.getElementById(id)
+let token='',epoch=0,timer
+function add(parent,tag,text){
+ const node=document.createElement(tag);node.textContent=text;parent.append(node);return node
+}
+async function api(path,method='GET',body){
+ const r=await fetch('/api/operations/'+path,{method,body,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}})
+ if(!r.ok)throw Error('Request failed ('+r.status+'). Check role, record and service configuration.')
+ return r.json()
+}
+function table(title,headers,rows){
+ const area=add(el('tables'),'section','')
+ add(area,'h2',title)
+ if(!rows.length){add(area,'small','No records yet.');return}
+ const t=add(area,'table','')
+ for(const [i,row] of [headers,...rows].entries()){
+  const tr=add(t,'tr','')
+  for(const value of row){
+   const cell=add(tr,i?'td':'th',value)
+   if(['passed','failed','expired'].includes(value))cell.className=value
+  }
+ }
+}
+async function refresh(){
+ const id=++epoch;clearTimeout(timer)
+ try{
+  const {agents,items}=await api('overview')
+  if(id!==epoch)return
+  el('board').hidden=false;el('login').hidden=true
+  el('status').textContent='Updated '+new Date().toLocaleTimeString()+' · Refreshes every 30 seconds'
+  el('counts').replaceChildren();el('tables').replaceChildren()
+  for(const [label,count] of [['Agents',agents.length],['Failed gates',agents.filter(a=>a.gate==='failed').length],['Stale',agents.filter(a=>a.stale).length],['Open items',items.filter(i=>i.state==='open').length]]){
+   add(add(el('counts'),'article',label),'strong',count)
+  }
+  table('Release gates',['Suite','Owner','Model','Gate','Live findings','Replay','Readiness','Blockers'],agents.map(a=>[a.suite,a.owner,a.model,a.gate,a.stale?'Stale':a.latest?.findings.join(', ')||'—',a.replay?(a.replay.findings.join(', ')||'Clean'):'—',a.readiness?.result||'Unlinked',a.blocked_by.length]))
+  table('Baseline → latest live observation',['Suite','Pass rate','Mean cost (µUSD)','p95 latency (ms)','Violations / run'],agents.map(a=>[a.suite,...['success','cost','latency','violations'].map(k=>a.baseline_metrics[k].toFixed(2)+' → '+(a.latest?.metrics[k].toFixed(2)??'—'))]))
+  table('Risk and evidence register',['Suite','Kind','Owner','Severity','Due','State','Reference','Item ID'],items.map(i=>[i.suite,i.kind,i.owner,i.severity,i.due,i.state,i.reference,i.id]))
+  timer=setTimeout(refresh,30000)
+ }catch(e){if(id===epoch){disconnect();el('status').textContent=e.message}}
+}
+function disconnect(){
+ ++epoch;clearTimeout(timer);token='';el('change').reset();el('board').hidden=true;el('login').hidden=false
+ el('counts').replaceChildren();el('tables').replaceChildren();el('status').textContent='Disconnected'
+}
+el('login').onsubmit=e=>{e.preventDefault();token=el('token').value;el('token').value='';refresh()}
+el('refresh').onclick=refresh;el('exit').onclick=disconnect
+el('summary').onclick=async()=>{
+ const user=token,format=el('format').value
+ try{
+  const r=await fetch('/api/operations/summary/'+format,{headers:{Authorization:'Bearer '+user}})
+  if(!r.ok)throw Error('Summary unavailable')
+  const blob=await r.blob()
+  if(user!==token)return
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(blob);link.download='operations.'+format;link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+ }catch(e){el('status').textContent=e.message}
+}
+el('download').onclick=async()=>{
+ const user=token
+ try{
+  const data=await api('bundle')
+  if(user!==token)return
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}))
+  link.download='operations.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+ }catch(e){el('status').textContent=e.message}
+}
+el('change').onsubmit=async e=>{
+ e.preventDefault()
+ const kind=el('kind').value,target=el('target').value.trim(),user=token
+ const path=['review','schedule'].includes(kind)?kind+'/'+encodeURIComponent(target):kind
+ if(!confirm('Submit '+kind+'?'))return
+ el('send').disabled=true
+ try{
+  await api(path,kind==='schedule'?'PUT':'POST',el('file').files[0])
+  if(user===token){el('change').reset();refresh()}
+ }catch(e){el('status').textContent=e.message}
+ finally{el('send').disabled=false}
+}
+</script></html>

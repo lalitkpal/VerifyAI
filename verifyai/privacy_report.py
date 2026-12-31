@@ -27,14 +27,18 @@ def rows(report):
 def render(report, fmt):
     if fmt == "json":
         return json.dumps(report, indent=2).encode()
+    return render_table(rows(report), fmt, "Privacy readiness")
+
+
+def render_table(records, fmt, title):
     if fmt == "csv":
         output = io.StringIO()
-        csv.writer(output).writerows(rows(report))
+        csv.writer(output).writerows(records)
         return output.getvalue().encode()
     if fmt == "html":
         body = "".join("<tr>"+"".join("<td>"+escape(c)+"</td>" for c in row)+"</tr>"
-                       for row in rows(report))
-        return ('<!doctype html><meta charset="utf-8"><title>Privacy readiness</title>'
+                       for row in records)
+        return ('<!doctype html><meta charset="utf-8"><title>'+escape(title)+'</title>'
                 '<style>body{font:15px system-ui}td{padding:8px;border-bottom:1px solid #ccc}</style>'
                 '<table>'+body+'</table>').encode()
     stream = io.BytesIO()
@@ -43,7 +47,7 @@ def render(report, fmt):
         book = Workbook()
         sheet = book.active
         sheet.title = "Readiness"
-        for row in rows(report):
+        for row in records:
             sheet.append(row)
         for col in "ABCDEF":
             sheet.column_dimensions[col].width = 40 if col != "E" else 60
@@ -52,7 +56,7 @@ def render(report, fmt):
         from reportlab.pdfgen.canvas import Canvas
         page = Canvas(stream, pagesize=(842, 595))
         y = 560
-        for row in rows(report):
+        for row in records:
             for line in wrap("  |  ".join(row), 120):
                 if y < 36:
                     page.showPage()

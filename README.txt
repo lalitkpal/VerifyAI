@@ -5,6 +5,119 @@ For privacy testing and the /privacy dashboard see the Phases 11–16 guide belo
 For the full verification harness, installation guide and examples see README.md.
 For account setup, telemetry and background jobs see AGENT_SERVICE.md.
 
+Continuous monitoring and enterprise governance — Phases 25–26
+--------------------------------------------------------------
+
+Open /operations on the authenticated agent service. Use an operator token
+to register agents, submit records and manage schedules. Viewers can inspect
+their tenant's overview. Auditors review items and download signed evidence.
+The dashboard refreshes every 30 seconds. Disconnect to clear the display.
+
+Quick start with synthetic data
+
+Use a new test tenant. Set VERIFYAI_SERVICE_TOKEN to the operator token in
+your environment. Run this example from the repository root with the agent
+service listening on loopback. It creates two reports and registers tickets.
+Do not reuse a live suite name. Registration replaces its configuration.
+
+    import json, os, httpx
+    from pathlib import Path
+
+    def read(name):
+        return json.loads(Path("examples", name + ".json").read_text())
+
+    headers = {"Authorization": "Bearer " + os.environ["VERIFYAI_SERVICE_TOKEN"]}
+    with httpx.Client(base_url="http://127.0.0.1:8080/api/", headers=headers) as client:
+        recording = dict(policy=read("benchmark-policy"), runs=read("runs"))
+        path = "trajectory/history?suite=tickets"
+        baseline = client.post(path, json=recording).raise_for_status().json()
+        agent = dict(read("operations"), baseline=baseline["id"])
+        client.post("operations/agents", json=agent).raise_for_status()
+        client.post(path, json=recording).raise_for_status()
+        print(client.get("operations/overview").raise_for_status().json())
+
+For CI use a read-only token. Provide HTTPS outside local development.
+
+    python -m verifyai.cli.main monitor tickets --server http://127.0.0.1:8080
+
+Exit 0 means passed, 1 means failed, 2 means a request or configuration
+error and 3 means inconclusive. Add --require-readiness to prevent a clean
+result when a suite has no linked assessment. Built-in regulatory packs
+require manual review. A linked manual review keeps the gate inconclusive.
+A technical pass does not approve a deployment or certify compliance.
+
+25. Monitoring, telemetry and replay
+
+POST /api/operations/agents accepts examples/operations.json with the ID
+of a passing benchmark in the same tenant and suite. The registry stores
+aggregate baseline metrics. Set model to the version under test. To compare
+an upgrade use the earlier passing baseline ID and the new model label.
+Supply trusted labels and recordings. Registering again removes the schedule
+and marks linked readiness stale. Review the baseline before any change.
+
+Saving an agent-service benchmark, including a finalized OTLP capture,
+compares its policy fingerprint, pass rate, mean cost, p95 latency, violations
+per run and tool calls per run with the baseline. New tools and failed
+benchmarks are findings. Defaults allow zero percentage points of success
+loss and up to 20 percent growth in the other metrics. The latest observation
+determines the drift result. Missing or stale observations cannot pass.
+These checks use recorded evidence. Raw spans must first be evaluated.
+A submitted recording can be historical. Freshness measures receipt time.
+
+GET /api/operations/feed?after=0 streams up to 1000 observations as NDJSON.
+Poll with the last cursor and route nonempty findings to your SIEM. The
+existing audit feed records monitor.alert with the benchmark ID. The
+retention endpoint removes expired observations. Agent registrations,
+aggregate baselines, linked readiness and governance items remain.
+
+PUT /api/operations/schedule/tickets accepts a JSON object with seconds
+(300 to 2592000) and recording (the benchmark object above, up to 1 MiB).
+Start the existing worker with python -m app.agent_service. Workers poll
+roughly every 30 seconds, skip overlapping suite jobs and enqueue the first
+replay when due. Share payload keys between service and workers. Scheduled
+inputs remain encrypted until replaced or disabled. Recreate schedules
+before retiring old keys. DELETE /api/operations/schedule/tickets removes
+the schedule. Jobs already queued may finish. Replay checks a fixed recording
+without making model calls or contacting production tools. A clean replay
+cannot replace fresh observations. A configured replay that is missing or
+overdue by more than 90 seconds keeps a passing gate inconclusive.
+
+POST /api/governance/assess?suite=tickets links a fresh governance result.
+Use the exact registered framework set. Store evidence independently. Only
+the result, time and digest are linked. Submit updated evidence from your
+pipeline when controls change. Failed linked assessments block release.
+Freshness is evaluated on each overview request using stale_hours.
+
+26. Risk, impact and evidence
+
+POST /api/operations/items accepts a record such as
+
+    {"suite":"tickets","kind":"risk","owner":"support-team","severity":"high",
+     "reference":"RISK-12","due":"2099-01-01"}
+
+Use a real UTC review date and an opaque reference to protected evidence.
+Kinds are risk, exception, corrective_action, impact, dpia and evidence.
+Add parent with the original item ID to link an action in the same suite.
+GET /api/operations/impact/tickets generates an impact review worksheet.
+A responsible reviewer must complete the assessment outside the tool.
+
+POST /api/operations/review/{id} accepts an independent auditor decision
+
+    {"decision":"accepted","reference":"REVIEW-9"}
+
+Decisions are accepted, rejected or closed. The creator and assigned owner
+cannot review their own item. Reviews are final. Accepted items expire after
+their due date. Expired or rejected items and open high or critical items
+block release until resolved. A closed corrective action resolves its linked
+parent. An acceptance never overrides a measured failure.
+
+GET /api/operations/summary/{format} exports pdf, xlsx or html management
+summaries. GET /api/operations/bundle requires an auditor and the configured
+evidence key. Verify this signed JSON snapshot with the governance --verify
+command below. Review the audit chain status separately. The bundle covers
+registry state, latest metrics and risk records. Retrieve external evidence
+by reference and use the feed for earlier observations.
+
 Governance — Phases 22–24
 --------------------------
 

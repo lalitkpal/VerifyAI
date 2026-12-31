@@ -1,0 +1,10 @@
+{
+  "suite": "tickets",
+  "owner": "support-team",
+  "model": "support-v1",
+  "frameworks": ["gdpr"],
+  "baseline": "00000000000000000000000000000000",
+  "max_drop_points": 0,
+  "max_growth_percent": 20,
+  "stale_hours": 24
+}

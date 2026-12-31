@@ -104,6 +104,9 @@ def save(suite, report, request, job=None):
         audit(db, "report.saved", key)
         db.execute("INSERT INTO benchmarks(id,suite,created,summary,runs) VALUES (?, ?, ?, ?, ?)",
                    (key, suite, created, json.dumps(summary), json.dumps(runs)))
+        if tenant_db.get():
+            from app.utils.monitor import observe
+            observe(db, suite, key, summary, runs, bool(job and principal.get() == "scheduler"))
     return dict(report, id=key, suite=suite, created=created)
 
 
