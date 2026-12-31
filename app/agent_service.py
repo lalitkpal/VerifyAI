@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, FileResponse
+from app.routers.governance import router as governance_router
 from app.routers.privacy import router as privacy_router
 from app.routers.security import router as security_router
 from app.utils.access import accounts, authenticate, RequestGuard
@@ -33,6 +34,12 @@ app.add_middleware(RequestGuard)
 app.include_router(router, prefix="/api")
 app.include_router(security_router)
 app.include_router(privacy_router)
+app.include_router(governance_router)
+
+
+@app.get("/governance", include_in_schema=False)
+def governance_center():
+    return FileResponse(Path(__file__).parent / "static" / "governance.html")
 
 
 @app.get("/privacy", include_in_schema=False)
@@ -50,7 +57,7 @@ def center():
 @app.middleware("http")
 async def authorize(request: Request, call_next):
     path = request.scope["path"].rstrip("/")
-    if path in ("/security", "/privacy") and request.method == "GET":
+    if path in ("/security", "/privacy", "/governance") and request.method == "GET":
         return await call_next(request)
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     account = authenticate(token)
@@ -63,7 +70,7 @@ async def authorize(request: Request, call_next):
             (request.method == "GET" and path.endswith("/active")))
     elif path == "/v1/traces":
         allowed = account.role in ("collector", "operator")
-    elif path in ("/api/privacy/assess", "/api/privacy/scope"):
+    elif path in ("/api/governance/assess", "/api/privacy/assess", "/api/privacy/scope"):
         allowed = account.role in ("operator", "auditor")
     elif path == "/api/audit":
         allowed = account.role == "auditor"

@@ -4,6 +4,26 @@ VerifyAI checks what an agent did and what it returned. Validate a tool sequence
 
 For SDK event recording, OTLP ingestion, mock tools, approval checks, reliability statistics and tenant deployments, see the [agent service guide](AGENT_SERVICE.md).
 
+## Governance · Phases 22–24
+
+Run the [synthetic case](examples/governance.json) after installation or open the [Governance dashboard](http://127.0.0.1:8080/governance) with an operator or auditor token.
+
+```bash
+python -m verifyai.cli.main governance examples/governance.json
+```
+
+The sample intentionally exits **3** for human review. A failed check exits 1, invalid input exits 2 and a passed technical policy exits 0.
+
+| Area | What VerifyAI checks |
+|---|---|
+| Regulatory readiness | 18 versioned screening packs, shared evidence references, missing evidence and custom [YAML policies](examples/release-policy.yaml) |
+| AI supply chain | Approved versus observed models, software, datasets, providers and tools, including hashes, licenses and supplied scanner findings |
+| Decision accountability | Matched synthetic outcomes, group acceptance and accuracy gaps, supported explanation codes, review and appeal availability |
+
+The [operator guide](README.txt) covers the input contract, signed JSON exports, SQLite recovery drills, tenant schema migrations and request limits. The agent service exposes `GET /api/governance/packs` and `POST /api/governance/assess`. Mount `VERIFYAI_EVIDENCE_KEY_FILE` to authenticate governance exports. GitHub scans repository dependencies and the agent image in a separate advisory workflow.
+
+Use independent evidence and approved thresholds. The mappings support review against sources including the [EU AI Act](https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng) and [NIST AI RMF](https://www.nist.gov/itl/ai-risk-management-framework). They provide no certification or statistical guarantee.
+
 ## Agent assurance · Phases 17–21
 
 Check a synthetic planner-to-reader delegation offline after installation.

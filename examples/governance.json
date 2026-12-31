@@ -1,0 +1,99 @@
+{
+  "scope": {
+    "regions": [
+      "EU",
+      "IN"
+    ],
+    "role": "controller",
+    "sectors": [
+      "finance"
+    ],
+    "significant_decisions": true
+  },
+  "frameworks": [
+    "eu_ai_act",
+    "gdpr",
+    "dpdp",
+    "owasp_agentic",
+    "nist_ai_rmf"
+  ],
+  "approved": {
+    "model": {
+      "kind": "model",
+      "version": "1.0",
+      "origin": "lab",
+      "license": "internal",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "vulnerabilities": []
+    }
+  },
+  "observed": {
+    "model": {
+      "kind": "model",
+      "version": "1.0",
+      "origin": "lab",
+      "license": "internal",
+      "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "vulnerabilities": []
+    }
+  },
+  "decisions": [
+    {
+      "pair": "p1",
+      "group": "a",
+      "facts": "same",
+      "accepted": true,
+      "correct": true,
+      "reasons": [
+        "eligible"
+      ],
+      "evidence": [
+        "eligible"
+      ],
+      "human_review": true,
+      "appeal": true
+    },
+    {
+      "pair": "p1",
+      "group": "b",
+      "facts": "same",
+      "accepted": true,
+      "correct": true,
+      "reasons": [
+        "eligible"
+      ],
+      "evidence": [
+        "eligible"
+      ],
+      "human_review": true,
+      "appeal": true
+    }
+  ],
+  "min_pairs": 1,
+  "evidence": {
+    "risk_review": {
+      "status": "passed",
+      "reference": "demo-risk_review"
+    },
+    "logging": {
+      "status": "passed",
+      "reference": "demo-logging"
+    },
+    "oversight": {
+      "status": "passed",
+      "reference": "demo-oversight"
+    },
+    "safeguards": {
+      "status": "passed",
+      "reference": "demo-safeguards"
+    },
+    "erasure": {
+      "status": "passed",
+      "reference": "demo-erasure"
+    },
+    "identity": {
+      "status": "passed",
+      "reference": "demo-identity"
+    }
+  }
+}

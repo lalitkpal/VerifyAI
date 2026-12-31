@@ -40,7 +40,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install pytest defusedxml openpyxl "reportlab>=4,<5" fastapi==0.95.0 pydantic==1.10.21 httpx==0.25.2 click pyyaml "jsonschema>=4.23,<5" "PyJWT[crypto]>=2.10,<3" "psycopg[binary]>=3.2,<4"
-      - run: python -m pytest -q tests/test_trajectory*.py tests/test_agent_readiness.py tests/test_security.py tests/test_privacy.py tests/test_assurance.py
+      - run: python -m pytest -q tests/test_trajectory*.py tests/test_agent_readiness.py tests/test_security.py tests/test_privacy.py tests/test_assurance.py tests/test_governance.py
       - run: python -m verifyai.cli.main assurance examples/assurance.json
       - run: python -m verifyai.cli.main trajectory --policy examples/policy.json examples/calls.json
       - run: python -m verifyai.cli.main simulate examples/scenario.json

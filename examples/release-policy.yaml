@@ -1,0 +1,7 @@
+framework: local_release
+version: "1.0"
+kind: policy
+controls:
+  - id: technical
+    tests: [inventory, decisions]
+    manual: false

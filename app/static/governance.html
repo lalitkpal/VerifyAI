@@ -1,0 +1,66 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Governance | VerifyAI</title>
+<style>
+body{margin:0;background:#f3f6fa;color:#162d48;font:16px/1.55 system-ui}
+header{background:#142943;color:white;padding:18px 5%}a{color:inherit;margin-left:24px}
+main{max-width:990px;margin:auto;padding:3vw}section,form{background:white;border:1px solid #dbe3ed;border-radius:12px;padding:22px;margin-bottom:18px;overflow:auto}
+label{display:block;margin:10px 0}input,button{padding:10px;border-radius:6px;border:1px solid #bdcad7;font:inherit;max-width:90%}
+button{cursor:pointer;color:white;background:#145baa}button:disabled{opacity:.5}
+table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:10px;border-bottom:1px solid #dde5ec}
+h1,h2{line-height:1.2}#status{font-weight:600}small{color:#48637d}
+</style>
+<header><b>VerifyAI</b><a href="/security">Security</a><a href="/privacy">Privacy</a></header>
+<main><h1>Governance assessment</h1>
+<p>Use pseudonymous evidence. Reports include inventory metadata and aggregate decision metrics. A reviewer must confirm applicability.</p>
+<form id="form"><label>Operator or auditor token <input id="token" type="password" autocomplete="off" required></label>
+<label>Assessment JSON <input id="file" type="file" accept=".json" required></label>
+<button id="submitCase">Assess</button> <button type="reset">Clear</button></form>
+<p id="status" role="status"></p><div id="report"></div></main>
+<script>
+const el=id=>document.getElementById(id)
+let generation=0
+function add(parent,tag,value){
+ const n=document.createElement(tag);n.textContent=value;parent.append(n);return n
+}
+function table(title,headers,rows){
+ const box=add(el('report'),'section','')
+ add(box,'h2',title)
+ if(!rows.length){add(box,'small','No observations supplied');return}
+ const t=add(box,'table','')
+ for(const [i,row] of [headers,...rows].entries()){
+  const tr=add(t,'tr','')
+  for(const cell of row)add(tr,i?'td':'th',cell)
+ }
+}
+function clearReport(){
+ generation++;el('report').replaceChildren();el('status').textContent='';el('submitCase').disabled=false
+}
+el('form').onreset=clearReport
+el('form').onsubmit=async event=>{
+ event.preventDefault();clearReport()
+ const id=generation, file=el('file').files[0], token=el('token').value
+ el('token').value='';el('submitCase').disabled=true
+ try{
+  const response=await fetch('/api/governance/assess',{method:'POST',body:file,
+    headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}})
+  if(!response.ok)throw Error(String(response.status))
+  const data=await response.json()
+  if(id!==generation)return
+  const r=data.report,d=r.decisions
+  el('status').textContent='Overall result · '+r.gate+' · '+(data.signature?'Signed':'Unsigned')
+  const download=add(el('report'),'button','Download JSON')
+  download.onclick=()=>{
+   const link=document.createElement('a')
+   link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
+   link.download='governance.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+  }
+  add(el('report'),'p','Suggested for review · '+r.suggestions.join(', '))
+  table('Control evidence',['Framework','Control','Status','Tests'],r.controls.map(c=>[c.framework,c.id,c.status,Object.entries(c.tests).map(x=>x.join(' · ')).join(', ')]))
+  table('Component inventory',['Component','Status','Findings'],r.inventory.map(c=>[c.id,c.status,c.findings.join(', ')]))
+  table('Decisions · '+d.status,['Group','Count','Acceptance','Accuracy'],Object.entries(d.groups).map(([g,x])=>[g,x.count,(100*x.accepted).toFixed(1)+'%',(100*x.correct).toFixed(1)+'%']))
+  add(el('report'),'p',d.matched+' matched pairs · '+d.changed+' changed outcomes · '+d.incomplete+' incomplete pairs · '+d.findings.length+' explanation or recourse findings')
+ }catch(e){if(id===generation)el('status').textContent='Assessment unavailable. Check access, file and request limits. '+e.message}
+ finally{if(id===generation)el('submitCase').disabled=false}
+}
+</script></html>
