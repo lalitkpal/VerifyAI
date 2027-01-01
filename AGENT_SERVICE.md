@@ -1,6 +1,6 @@
 # Agent workflows and deployment
 
-The local dashboard runs under `app.main`. Use it for development with trusted data. For shared environments, the separate `app.agent_service` entry point exposes agent APIs only. See [README.txt](README.txt) for the security center, gateway, roles, retention and deployment options. It does not serve the legacy dashboard, model credentials or local verification database.
+The local dashboard runs under `app.main`. Use it for development with trusted data. For shared environments, the separate `app.agent_service` entry point exposes agent APIs only. See [the operator guide](docs/OPERATIONS.txt) for the security center, gateway, roles, retention and deployment options. It does not serve the legacy dashboard, model credentials or local verification database.
 
 ## Replay a scenario
 
@@ -82,13 +82,13 @@ Send a bearer token in the Authorization header on every request. Each account h
 
 ### Capture live spans
 
-Configure an exporter or collector for OTLP/HTTP JSON with a bearer header at `POST /v1/traces`. Binary protobuf and compressed payloads are unsupported. The receiver groups execute_tool spans by trace ID across batches, deduplicates span IDs and uses the [tool attributes](README.md#opentelemetry-input). It ignores unrelated spans. After export has flushed, evaluate a trace with `POST /api/captures/{traceId}/evaluate?suite=tickets` and a JSON body containing `policy` and `run`. The run supplies id, cost_microusd and any other evidence. Omit calls and otlp. The server calculates tool duration unless latency_ms is supplied. A successful evaluation creates a history report. Re-evaluating creates another report.
+Configure an exporter or collector for OTLP/HTTP JSON with a bearer header at `POST /v1/traces`. Binary protobuf and compressed payloads are unsupported. The receiver groups execute_tool spans by trace ID across batches, deduplicates span IDs and uses the [tool attributes](docs/VERIFICATION.md#opentelemetry-input). It ignores unrelated spans. After export has flushed, evaluate a trace with `POST /api/captures/{traceId}/evaluate?suite=tickets` and a JSON body containing `policy` and `run`. The run supplies id, cost_microusd and any other evidence. Omit calls and otlp. The server calculates tool duration unless latency_ms is supplied. A successful evaluation creates a history report. Re-evaluating creates another report.
 
-New tool attempts and queued benchmark inputs are encrypted. Use a shared VERIFYAI_PAYLOAD_KEY_FILE on every host. Set VERIFYAI_TRACE_MODE=metadata to discard arguments. See [privacy configuration](README.txt). It removes spans older than 24 hours on the next ingestion or lookup. Redact unrelated sensitive attributes before export. The receiver cannot determine whether a trace is complete.
+New tool attempts and queued benchmark inputs are encrypted. Use a shared VERIFYAI_PAYLOAD_KEY_FILE on every host. Set VERIFYAI_TRACE_MODE=metadata to discard arguments. See [privacy configuration](docs/OPERATIONS.txt). It removes spans older than 24 hours on the next ingestion or lookup. Redact unrelated sensitive attributes before export. The receiver cannot determine whether a trace is complete.
 
 ### Queue, audit and export
 
-Submit a [benchmark body](README.md#agent-benchmarks) to `POST /api/tasks?suite=tickets`. Poll `GET /api/tasks/{id}` for queued, running, completed or failed. On completion, use the report ID in `GET /api/evidence/{report}` for a JSON download containing the tenant, policy fingerprint, results, tool trace, recorded review metadata and report audit entries. `GET /api/audit?limit=100&offset=0` lists report saves, exports, trace receipts, queue submissions and failures. Audit sealing is optional. Configure it before writing the first audit row.
+Submit a [benchmark body](docs/VERIFICATION.md#agent-benchmarks) to `POST /api/tasks?suite=tickets`. Poll `GET /api/tasks/{id}` for queued, running, completed or failed. On completion, use the report ID in `GET /api/evidence/{report}` for a JSON download containing the tenant, policy fingerprint, results, tool trace, recorded review metadata and report audit entries. `GET /api/audit?limit=100&offset=0` lists report saves, exports, trace receipts, queue submissions and failures. Audit sealing is optional. Configure it before writing the first audit row.
 
 Workers claim jobs for ten minutes. A crashed worker's lease can be reclaimed up to three total execution attempts. Only the current claimant can commit the result. Terminal jobs clear the queued payload. Failed evaluations still create a completed job with a failed policy status. Inspect both statuses.
 
